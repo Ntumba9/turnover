@@ -1,0 +1,130 @@
+import type { Db } from '../db/types.js';
+import { applyBatch } from '../sync/apply.js';
+import type { FieldKey, ItemKind } from '../domain/fields.js';
+import type { Op } from '../sync/protocol.js';
+
+export interface DemoItem {
+    id: string;
+    kind: ItemKind;
+    room: string;
+    status: string;
+    assignee: string | null;
+    priority?: 'low' | 'normal' | 'urgent';
+    note: string;
+}
+
+/**
+ * Fixed ids, so a reset puts the same rooms back instead of a second set. A
+ * phone that is open during a reset therefore converges on the seeded rooms
+ * instead of keeping the old ones alongside new ones.
+ */
+export const DEMO_ITEMS: DemoItem[] = [
+    {
+        id: '11111111-1111-4111-8111-111111111101',
+        kind: 'housekeeping',
+        room: 'Room 1',
+        status: 'ready',
+        assignee: 'Nomsa',
+        note: 'Two guests, breakfast at 6.',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111102',
+        kind: 'housekeeping',
+        room: 'Room 2',
+        status: 'dirty',
+        assignee: 'Lerato',
+        note: '',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111103',
+        kind: 'housekeeping',
+        room: 'Room 3',
+        status: 'cleaning',
+        assignee: 'Nomsa',
+        note: 'Carpet needs the vacuum.',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111104',
+        kind: 'housekeeping',
+        room: 'Room 4',
+        status: 'dirty',
+        assignee: 'Nomsa',
+        note: '',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111105',
+        kind: 'housekeeping',
+        room: 'Room 5',
+        status: 'inspected',
+        assignee: 'Lerato',
+        note: '',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111106',
+        kind: 'housekeeping',
+        room: 'Room 6',
+        status: 'dirty',
+        assignee: null,
+        note: 'Guest checked out early.',
+    },
+    {
+        id: '11111111-1111-4111-8111-111111111201',
+        kind: 'maintenance',
+        room: 'Room 2',
+        status: 'open',
+        assignee: null,
+        priority: 'normal',
+        note: 'Air conditioner rattles at night.',
+    },
+];
+
+export function today(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function createOp(item: DemoItem, serviceDate: string): Op {
+    const fields: Partial<Record<FieldKey, unknown>> = {
+        status: item.status,
+        assignee: item.assignee,
+        note: item.note,
+    };
+    if (item.priority) fields.priority = item.priority;
+    return {
+        type: 'create',
+        opId: crypto.randomUUID(),
+        itemId: item.id,
+        kind: item.kind,
+        room: item.room,
+        serviceDate,
+        fields,
+        clientTs: new Date().toISOString(),
+    };
+}
+
+async function insertDemo(db: Db): Promise<number> {
+    const serviceDate = today();
+    const response = await applyBatch(db, {
+        deviceId: 'front-desk-demo',
+        actor: 'Front desk',
+        ops: DEMO_ITEMS.map((item) => createOp(item, serviceDate)),
+    });
+    return response.results.filter((result) => result.status === 'applied').length;
+}
+
+/** Seeds the fictional rooms once. A database that already holds items is left alone. */
+export async function seedDemo(db: Db): Promise<number> {
+    const existing = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM work_item');
+    if (Number(existing.rows[0]?.n ?? 0) > 0) return 0;
+    return insertDemo(db);
+}
+
+/** Wipes the demo tables and seeds again, keeping the change sequence running so phones stay in step. */
+export async function resetDemo(db: Db): Promise<number> {
+    await db.transaction(async (tx) => {
+        await tx.query('TRUNCATE conflict, change, operation, work_item_field, work_item');
+    });
+    return insertDemo(db);
+}

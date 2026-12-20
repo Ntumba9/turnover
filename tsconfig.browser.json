@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "public/js",
+    "noEmit": false,
+    "types": []
+  },
+  "include": ["src/browser/**/*.ts", "src/outbox/outbox.ts", "src/domain/fields.ts", "src/sync/protocol.ts"]
+}

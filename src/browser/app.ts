@@ -1,0 +1,903 @@
+import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
+import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
+import type { ChangeRow, Op } from '../sync/protocol.js';
+import { Api, ApiError, type ItemView, type ServerConflict } from './api.js';
+import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, type LogEntry } from './idb.js';
+
+type Role = 'housekeeping' | 'front-desk';
+
+interface DeviceConfig {
+    id: string;
+    role: Role;
+    actor: string;
+    title: string;
+    people: string[];
+}
+
+const DEVICES: Record<Role, DeviceConfig> = {
+    housekeeping: {
+        id: 'phone-housekeeping',
+        role: 'housekeeping',
+        actor: 'Nomsa',
+        title: 'Housekeeping',
+        people: ['Nomsa', 'Lerato', 'Sipho'],
+    },
+    'front-desk': {
+        id: 'phone-front-desk',
+        role: 'front-desk',
+        actor: 'Thabo',
+        title: 'Front desk',
+        people: ['Nomsa', 'Lerato', 'Sipho'],
+    },
+};
+
+const STATUS_LABEL: Record<string, string> = {
+    dirty: 'Dirty',
+    cleaning: 'Cleaning',
+    ready: 'Ready',
+    inspected: 'Inspected',
+    open: 'Open',
+    in_progress: 'In progress',
+    blocked: 'Blocked',
+    done: 'Done',
+};
+
+interface StatusAction {
+    to: string;
+    label: string;
+    secondary?: boolean;
+}
+
+const ACTIONS: Record<string, StatusAction[]> = {
+    dirty: [{ to: 'cleaning', label: 'Start cleaning' }],
+    cleaning: [
+        { to: 'ready', label: 'Mark ready' },
+        { to: 'dirty', label: 'Back to dirty', secondary: true },
+    ],
+    ready: [
+        { to: 'inspected', label: 'Mark inspected' },
+        { to: 'cleaning', label: 'Back to cleaning', secondary: true },
+    ],
+    inspected: [{ to: 'cleaning', label: 'Back to cleaning', secondary: true }],
+    open: [
+        { to: 'in_progress', label: 'Start work' },
+        { to: 'blocked', label: 'Blocked', secondary: true },
+    ],
+    in_progress: [
+        { to: 'done', label: 'Done' },
+        { to: 'blocked', label: 'Blocked', secondary: true },
+    ],
+    blocked: [
+        { to: 'in_progress', label: 'Resume' },
+        { to: 'done', label: 'Done', secondary: true },
+    ],
+    done: [{ to: 'open', label: 'Reopen', secondary: true }],
+};
+
+type Child = Node | string | null | undefined | false;
+type Attrs = Record<string, string | number | boolean | undefined | ((event: Event) => void)>;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+        if (value === undefined || value === false) continue;
+        if (key.startsWith('on') && typeof value === 'function') {
+            node.addEventListener(key.slice(2), value as EventListener);
+            continue;
+        }
+        if (key === 'class') {
+            node.className = String(value);
+            continue;
+        }
+        if (key === 'value' && (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement)) {
+            node.value = String(value);
+            continue;
+        }
+        node.setAttribute(key, value === true ? '' : String(value));
+    }
+    for (const child of children) {
+        if (child === null || child === undefined || child === false) continue;
+        node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+    }
+    return node;
+}
+
+function text(value: unknown): string {
+    if (value === null || value === undefined) return 'empty';
+    const string = String(value);
+    return string.length ? string : 'empty';
+}
+
+function clock(iso: string | null): string {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function shortId(id: string): string {
+    return id.slice(0, 8);
+}
+
+function describe(error: unknown): string {
+    if (error instanceof ApiError) return error.message;
+    if (error instanceof Error) return error.message;
+    return 'something went wrong';
+}
+
+function fieldKey(itemId: string, field: FieldKey): string {
+    return `${itemId}:${field}`;
+}
+
+function roomOrder(item: LocalItem): string {
+    const number = Number(/(\d+)/.exec(item.room)?.[1] ?? 0);
+    return `${String(number).padStart(3, '0')}-${item.kind}`;
+}
+
+class App {
+    private readonly api = new Api('');
+    private db!: DeviceDb;
+    private local!: IdbLocalStore;
+    private outbox!: Outbox;
+    private log!: IdbLog;
+    private cursor = 0;
+    private syncOn = true;
+    private conflicts: ServerConflict[] = [];
+    private queued: PendingOp[] = [];
+    private entries: LogEntry[] = [];
+    private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
+    private selected: string | null = null;
+    private readonly drafts = new Map<string, string>();
+    private panelOpen = false;
+    private lastSync: string | null = null;
+    private syncError: string | null = null;
+    private notice: string | null = null;
+    private running = false;
+    private timer: number | null = null;
+    private lastSignature: string | null = null;
+
+    constructor(private readonly device: DeviceConfig) {}
+
+    async start(): Promise<void> {
+        this.db = await DeviceDb.open(`turnover-${this.device.id}`);
+        this.local = new IdbLocalStore(this.db);
+        await this.local.hydrate();
+        this.log = new IdbLog(this.db);
+        this.outbox = new Outbox(new IdbOutboxStore(this.db), this.api, { deviceId: this.device.id, actor: this.device.actor }, this.local);
+
+        const cursor = await this.db.get<number>('meta', 'cursor');
+        this.cursor = typeof cursor === 'number' ? cursor : 0;
+        const syncOn = await this.db.get<boolean>('meta', 'syncOn');
+        this.syncOn = syncOn !== false;
+
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+        this.timer = window.setInterval(() => void this.sync(), 3000);
+    }
+
+    private async refresh(): Promise<void> {
+        this.queued = await this.outbox.pending();
+        this.entries = await this.log.list();
+    }
+
+    /**
+     * The view is rebuilt only when what it shows has changed. The poll runs every
+     * few seconds, and replacing the page on each pass would take the cursor out of
+     * a note someone is halfway through typing.
+     */
+    private render(): void {
+        const root = document.getElementById('app');
+        if (!root) return;
+        const signature = this.signature();
+        if (signature === this.lastSignature) return;
+        this.lastSignature = signature;
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const focus = active?.dataset.focus;
+        const start = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active.selectionStart : null;
+        root.replaceChildren(this.view());
+        if (focus) {
+            const again = root.querySelector<HTMLElement>(`[data-focus="${focus}"]`);
+            if (again) {
+                again.focus();
+                if (start !== null && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
+                    again.setSelectionRange(start, start);
+                }
+            }
+        }
+    }
+
+    private signature(): string {
+        const items = (this.local?.list() ?? [])
+            .map((item) => [
+                item.id,
+                item.room,
+                item.kind,
+                Object.entries(item.fields)
+                    .map(([field, state]) => [field, String(state?.value), state?.rev, state?.pending])
+                    .sort(),
+            ])
+            .sort();
+        return JSON.stringify({
+            selected: this.selected,
+            syncOn: this.syncOn,
+            error: this.syncError,
+            notice: this.notice,
+            panel: this.panelOpen,
+            lastSync: this.lastSync ? clock(this.lastSync) : '',
+            conflicts: this.conflicts.map((conflict) => [conflict.id, conflict.currentRev]),
+            queued: this.queued.map((entry) => [entry.op.opId, JSON.stringify(entry.op)]),
+            entries: this.entries.map((entry) => entry.id ?? entry.at),
+            items,
+        });
+    }
+
+    // ---------- sync ----------
+
+    private async sync(): Promise<void> {
+        if (!this.syncOn || this.running) return;
+        this.running = true;
+        let sent: Op[] = [];
+        try {
+            sent = (await this.outbox.pending()).map((entry) => entry.op);
+            if (sent.length > 0) {
+                const report = await this.outbox.flush(this.cursor);
+                this.cursor = report.cursor;
+                await this.db.put('meta', this.cursor, 'cursor');
+                await this.recordFlush(report, sent);
+            }
+            await this.pull();
+            this.syncError = null;
+            this.lastSync = new Date().toISOString();
+        } catch (error) {
+            this.syncError = describe(error);
+            await this.log.append({
+                at: new Date().toISOString(),
+                kind: 'error',
+                room: '',
+                field: '',
+                value: '',
+                detail: `${this.syncError}. Nothing was lost: the queue is kept.`,
+            });
+        } finally {
+            this.running = false;
+            await this.refresh();
+            this.render();
+        }
+    }
+
+    /**
+     * The engine's flush leaves a losing field marked pending, because a queued
+     * write is still on top of it. Nothing is queued once the conflict exists, so
+     * the field is put back on the server's value here and the conflict card keeps
+     * both sides. The version moves with it, so the next write compares against
+     * what the server actually holds.
+     */
+    private async recordFlush(report: FlushReport, sent: Op[]): Promise<void> {
+        for (const change of report.changes) this.remember(change);
+        const results = new Map([...report.applied, ...report.conflicts, ...report.rejected].map((result) => [result.opId, result]));
+        for (const op of sent) {
+            const result = results.get(op.opId);
+            if (!result) continue;
+            const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
+            const field = op.type === 'create' ? 'new item' : op.field;
+            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : text(op.value);
+            const at = new Date().toISOString();
+            if (result.status === 'applied') {
+                const revs = Object.values(result.revs);
+                await this.log.append({
+                    at,
+                    kind: 'applied',
+                    room,
+                    field,
+                    value,
+                    opId: op.opId,
+                    detail: `applied as version ${revs.length === 1 ? revs[0] : revs.join(', ')}`,
+                });
+            } else if (result.status === 'conflict') {
+                const item = this.local.get(result.itemId);
+                if (item) {
+                    const fields: Partial<Record<FieldKey, LocalField>> = { ...item.fields };
+                    fields[result.field] = { value: result.theirs, rev: result.theirsRev, pending: false };
+                    this.local.put({ ...item, fields });
+                }
+                await this.log.append({
+                    at,
+                    kind: 'conflict',
+                    room,
+                    field: result.field,
+                    value: text(result.yours),
+                    opId: op.opId,
+                    detail: `held as a conflict: the server has ${text(result.theirs)} from ${result.theirsActor}`,
+                });
+            } else {
+                await this.log.append({ at, kind: 'rejected', room, field, value, opId: op.opId, detail: result.reason });
+            }
+        }
+        this.conflicts = await this.api.conflicts();
+    }
+
+    private async pull(): Promise<void> {
+        const pulled = await this.api.changes(this.cursor);
+        const known = new Set(this.local.list().map((item) => item.id));
+        const missing = pulled.changes.some((change) => !known.has(change.itemId));
+        if (missing) await this.fetchItems();
+        this.local.mergeChanges(pulled.changes);
+        for (const change of pulled.changes) this.remember(change);
+        if (pulled.cursor !== this.cursor) {
+            this.cursor = pulled.cursor;
+            await this.db.put('meta', this.cursor, 'cursor');
+        }
+        if (pulled.changes.length > 0) {
+            await this.log.append({
+                at: new Date().toISOString(),
+                kind: 'pulled',
+                room: '',
+                field: '',
+                value: '',
+                detail: `${pulled.changes.length} change${pulled.changes.length === 1 ? '' : 's'} pulled, cursor ${pulled.cursor}`,
+            });
+        }
+        this.conflicts = await this.api.conflicts();
+    }
+
+    private async fetchItems(): Promise<void> {
+        const items = await this.api.items();
+        for (const item of items) {
+            const existing = this.local.get(item.id);
+            const fields: Partial<Record<FieldKey, LocalField>> = {};
+            for (const [field, state] of Object.entries(item.fields) as [FieldKey, ItemView['fields'][FieldKey]][]) {
+                if (!state) continue;
+                const held = existing?.fields[field];
+                fields[field] = held?.pending ? held : { value: state.value, rev: state.rev, pending: false };
+                this.history.set(fieldKey(item.id, field), { rev: state.rev, actor: state.actor, at: state.updatedAt });
+            }
+            this.local.put({ id: item.id, kind: item.kind, room: item.room, serviceDate: item.serviceDate, fields });
+        }
+    }
+
+    private remember(change: ChangeRow): void {
+        const held = this.history.get(fieldKey(change.itemId, change.field));
+        if (held && held.rev > change.rev) return;
+        this.history.set(fieldKey(change.itemId, change.field), { rev: change.rev, actor: change.actor, at: change.at });
+    }
+
+    private async write(itemId: string, field: FieldKey, value: unknown): Promise<void> {
+        const item = this.local.get(itemId);
+        const opId = await this.outbox.set(itemId, field, value);
+        await this.log.append({
+            at: new Date().toISOString(),
+            kind: 'queued',
+            room: item?.room ?? 'Room',
+            field,
+            value: text(value),
+            opId,
+            detail: 'written on this phone, waiting for a connection',
+        });
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+    }
+
+    // ---------- actions ----------
+
+    private toggleSync(): void {
+        this.syncOn = !this.syncOn;
+        void this.db.put('meta', this.syncOn, 'syncOn');
+        this.notice = this.syncOn ? null : 'Sync is off on this phone. Writes stay on this device until it is back on.';
+        this.render();
+        if (this.syncOn) void this.sync();
+    }
+
+    private select(itemId: string | null): void {
+        this.selected = itemId;
+        this.notice = null;
+        this.render();
+    }
+
+    private async setStatus(item: LocalItem, to: string): Promise<void> {
+        const from = String(item.fields.status?.value ?? '');
+        if (!canTransition(item.kind, from, to)) {
+            this.notice = `${STATUS_LABEL[from] ?? from} cannot go straight to ${STATUS_LABEL[to] ?? to}.`;
+            this.render();
+            return;
+        }
+        await this.write(item.id, 'status', to);
+    }
+
+    private async saveNote(item: LocalItem): Promise<void> {
+        const draft = this.drafts.get(item.id) ?? String(item.fields.note?.value ?? '');
+        const current = String(item.fields.note?.value ?? '');
+        if (draft === current) {
+            this.notice = 'The note has not changed.';
+            this.render();
+            return;
+        }
+        await this.write(item.id, 'note', draft);
+    }
+
+    private async setAssignee(item: LocalItem, value: string): Promise<void> {
+        await this.write(item.id, 'assignee', value === '' ? null : value);
+    }
+
+    private async reportProblem(item: LocalItem): Promise<void> {
+        const draft = this.drafts.get(`problem:${item.id}`) ?? '';
+        if (draft.trim().length === 0) {
+            this.notice = 'Write what is wrong before sending it to maintenance.';
+            this.render();
+            return;
+        }
+        const priority = this.drafts.get(`priority:${item.id}`) ?? 'normal';
+        const id = crypto.randomUUID();
+        const opId = await this.outbox.create({
+            id,
+            kind: 'maintenance',
+            room: item.room,
+            serviceDate: item.serviceDate,
+            fields: { status: 'open', assignee: null, priority, note: draft.trim() },
+        });
+        this.drafts.delete(`problem:${item.id}`);
+        await this.log.append({
+            at: new Date().toISOString(),
+            kind: 'queued',
+            room: item.room,
+            field: 'new item',
+            value: draft.trim(),
+            opId,
+            detail: 'maintenance item written on this phone, waiting for a connection',
+        });
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+    }
+
+    private async resolve(conflict: ServerConflict, resolution: 'mine' | 'theirs'): Promise<void> {
+        try {
+            await this.api.resolve(conflict.id, resolution, this.device.actor, this.device.id);
+            await this.log.append({
+                at: new Date().toISOString(),
+                kind: 'resolved',
+                room: this.local.get(conflict.itemId)?.room ?? 'Room',
+                field: conflict.field,
+                value: resolution === 'mine' ? text(conflict.mine) : text(conflict.theirs),
+                detail: resolution === 'mine' ? 'kept my value' : 'took the other value',
+            });
+            this.notice = resolution === 'mine' ? 'Your value was written.' : 'The other value stands.';
+            await this.pull();
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 409) {
+                this.notice = 'The field changed again. The latest values were loaded; look before deciding.';
+                await this.pull();
+            } else {
+                this.syncError = describe(error);
+            }
+        }
+        await this.refresh();
+        this.render();
+    }
+
+    private async resetDemo(): Promise<void> {
+        try {
+            await this.api.resetDemo();
+            this.notice = 'Demo data reset. Reload both phones.';
+        } catch (error) {
+            this.notice = `Could not reset: ${describe(error)}`;
+        }
+        this.render();
+    }
+
+    private async forgetDevice(): Promise<void> {
+        await this.db.clearAll();
+        location.reload();
+    }
+
+    // ---------- views ----------
+
+    private view(): HTMLElement {
+        const wrap = el('div', { class: 'phone' }, this.topbar());
+        wrap.append(this.syncbar());
+        if (this.notice) wrap.append(el('p', { class: 'notice' }, this.notice));
+        const main = el('main', { class: 'main' });
+        const selected = this.selected ? this.local.get(this.selected) : undefined;
+        if (selected) main.append(this.detail(selected));
+        else {
+            const open = this.conflicts.length;
+            if (open > 0) main.append(this.conflictSection());
+            main.append(this.list());
+        }
+        wrap.append(main);
+        wrap.append(this.panel());
+        return wrap;
+    }
+
+    private topbar(): HTMLElement {
+        const on = this.syncOn;
+        return el(
+            'header',
+            { class: 'topbar' },
+            el(
+                'div',
+                { class: 'brand' },
+                el('span', { class: 'name' }, 'Turnover'),
+                el('span', { class: 'who' }, `${this.device.title} · ${this.device.actor}`),
+            ),
+            el(
+                'button',
+                {
+                    class: `switch ${on ? 'on' : 'off'}`,
+                    'data-focus': 'sync-toggle',
+                    'aria-pressed': on ? 'true' : 'false',
+                    onclick: () => this.toggleSync(),
+                },
+                el('span', { class: 'dot' }),
+                on ? 'Sync on' : 'Sync off',
+            ),
+        );
+    }
+
+    private syncbar(): HTMLElement {
+        const waiting = this.queued.length;
+        let line: string;
+        if (!this.syncOn) line = `This phone is offline. ${waiting} write${waiting === 1 ? '' : 's'} waiting.`;
+        else if (this.syncError) line = `Not reaching the server. ${waiting} waiting.`;
+        else if (this.lastSync) line = `Synced at ${clock(this.lastSync)} · ${waiting} waiting`;
+        else line = 'Not synced yet';
+        return el(
+            'div',
+            { class: `syncbar ${this.syncOn ? '' : 'off'} ${this.syncError ? 'bad' : ''}` },
+            el('span', { class: 'state' }, this.syncOn ? (this.syncError ? 'No signal' : 'Online') : 'Offline'),
+            el('span', { class: 'line' }, line),
+        );
+    }
+
+    private list(): HTMLElement {
+        const items = this.local.list().sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
+        const section = el('section', { class: 'rooms' }, el('h2', { class: 'section-title' }, `Rooms today (${items.length})`));
+        if (items.length === 0) {
+            section.append(el('p', { class: 'empty' }, this.syncOn ? 'No rooms yet. Waiting for the first sync.' : 'No rooms on this phone yet. Turn sync on to pull them.'));
+            return section;
+        }
+        for (const item of items) section.append(this.roomCard(item));
+        return section;
+    }
+
+    /** Housekeeping moves rooms. Front desk moves maintenance tickets. Notes are open to both. */
+    private mayMoveStatus(item: LocalItem): boolean {
+        return this.device.role === 'housekeeping' ? item.kind === 'housekeeping' : item.kind === 'maintenance';
+    }
+
+    private roomCard(item: LocalItem): HTMLElement {
+        const status = String(item.fields.status?.value ?? '');
+        const note = String(item.fields.note?.value ?? '');
+        const assignee = item.fields.assignee?.value ? String(item.fields.assignee.value) : 'Unassigned';
+        const waiting = Object.values(item.fields).some((field) => field?.pending);
+        const conflicted = this.conflicts.some((conflict) => conflict.itemId === item.id);
+        const action = this.mayMoveStatus(item) ? ACTIONS[status]?.[0] : undefined;
+        const next = action && canTransition(item.kind, status, action.to) ? action : undefined;
+
+        const card = el(
+            'article',
+            { class: `room ${conflicted ? 'has-conflict' : ''}`, onclick: () => this.select(item.id) },
+            el(
+                'div',
+                { class: 'room-head' },
+                el('h3', {}, item.room),
+                el('span', { class: `pill s-${status}` }, STATUS_LABEL[status] ?? status),
+            ),
+            el('p', { class: 'meta' }, `${item.kind === 'maintenance' ? 'Maintenance' : 'Housekeeping'} · ${assignee}`),
+            note ? el('p', { class: 'note' }, note) : null,
+            el(
+                'div',
+                { class: 'badges' },
+                conflicted ? el('span', { class: 'badge conflict' }, 'Needs a decision') : null,
+                waiting ? el('span', { class: 'badge waiting' }, 'Waiting to sync') : null,
+            ),
+        );
+        if (next) {
+            card.append(
+                el(
+                    'button',
+                    {
+                        class: 'btn primary small',
+                        onclick: (event: Event) => {
+                            event.stopPropagation();
+                            void this.setStatus(item, next.to);
+                        },
+                    },
+                    next.label,
+                ),
+            );
+        }
+        return card;
+    }
+
+    private detail(item: LocalItem): HTMLElement {
+        const status = String(item.fields.status?.value ?? '');
+        const note = this.drafts.get(item.id) ?? String(item.fields.note?.value ?? '');
+        const assignee = item.fields.assignee?.value ? String(item.fields.assignee.value) : '';
+        const statusState = this.history.get(fieldKey(item.id, 'status'));
+        const section = el(
+            'section',
+            { class: 'detail' },
+            el('button', { class: 'back', onclick: () => this.select(null) }, 'All rooms'),
+            el(
+                'div',
+                { class: 'detail-head' },
+                el('h2', {}, item.room),
+                el('span', { class: `pill s-${status}` }, STATUS_LABEL[status] ?? status),
+            ),
+            el(
+                'p',
+                { class: 'meta' },
+                `${item.kind === 'maintenance' ? 'Maintenance' : 'Housekeeping'} · service ${item.serviceDate}`,
+            ),
+            statusState ? el('p', { class: 'meta small' }, `Last status change: ${statusState.actor} at ${clock(statusState.at)}`) : null,
+        );
+
+        const mine = this.conflicts.filter((conflict) => conflict.itemId === item.id);
+        for (const conflict of mine) section.append(this.conflictCard(conflict));
+
+        const actions = this.mayMoveStatus(item) ? ACTIONS[status] ?? [] : [];
+        const allowed = actions.filter((action) => canTransition(item.kind, status, action.to));
+        if (allowed.length > 0) {
+            const row = el('div', { class: 'actions' });
+            for (const action of allowed) {
+                row.append(
+                    el(
+                        'button',
+                        { class: `btn ${action.secondary ? 'secondary' : 'primary'}`, onclick: () => void this.setStatus(item, action.to) },
+                        action.label,
+                    ),
+                );
+            }
+            section.append(el('h3', { class: 'label' }, 'Status'), row);
+        }
+
+        section.append(
+            el('h3', { class: 'label' }, 'Assigned to'),
+            el(
+                'select',
+                {
+                    class: 'input',
+                    'data-focus': `assignee-${item.id}`,
+                    onchange: (event: Event) => void this.setAssignee(item, (event.target as HTMLSelectElement).value),
+                },
+                el('option', { value: '', selected: assignee === '' }, 'Unassigned'),
+                ...this.device.people.map((person) => el('option', { value: person, selected: assignee === person }, person)),
+            ),
+        );
+
+        section.append(
+            el('h3', { class: 'label' }, 'Note'),
+            el('textarea', {
+                class: 'input note-input',
+                rows: 3,
+                'data-focus': `note-${item.id}`,
+                placeholder: 'Anything the next person needs to know',
+                oninput: (event: Event) => this.drafts.set(item.id, (event.target as HTMLTextAreaElement).value),
+            }, note),
+            el(
+                'div',
+                { class: 'actions' },
+                el('button', { class: 'btn primary', onclick: () => void this.saveNote(item) }, 'Save note'),
+            ),
+        );
+
+        if (this.device.role === 'front-desk' && item.kind === 'housekeeping') {
+            const draft = this.drafts.get(`problem:${item.id}`) ?? '';
+            const priority = this.drafts.get(`priority:${item.id}`) ?? 'normal';
+            section.append(
+                el('h3', { class: 'label' }, 'Report a problem'),
+                el('input', {
+                    class: 'input',
+                    type: 'text',
+                    'data-focus': `problem-${item.id}`,
+                    placeholder: 'What is wrong in this room',
+                    value: draft,
+                    oninput: (event: Event) => this.drafts.set(`problem:${item.id}`, (event.target as HTMLInputElement).value),
+                }),
+                el(
+                    'div',
+                    { class: 'row' },
+                    el(
+                        'select',
+                        {
+                            class: 'input',
+                            'data-focus': `priority-${item.id}`,
+                            onchange: (event: Event) => this.drafts.set(`priority:${item.id}`, (event.target as HTMLSelectElement).value),
+                        },
+                        el('option', { value: 'low', selected: priority === 'low' }, 'Low'),
+                        el('option', { value: 'normal', selected: priority === 'normal' }, 'Normal'),
+                        el('option', { value: 'urgent', selected: priority === 'urgent' }, 'Urgent'),
+                    ),
+                    el('button', { class: 'btn primary', onclick: () => void this.reportProblem(item) }, 'Send to maintenance'),
+                ),
+            );
+        }
+
+        return section;
+    }
+
+    private conflictSection(): HTMLElement {
+        const section = el(
+            'section',
+            { class: 'conflicts' },
+            el('h2', { class: 'section-title' }, `Needs a decision (${this.conflicts.length})`),
+            el('p', { class: 'lede small' }, 'Two people changed the same field from the same version. Nothing was overwritten.'),
+        );
+        for (const conflict of this.conflicts) section.append(this.conflictCard(conflict));
+        return section;
+    }
+
+    private conflictCard(conflict: ServerConflict): HTMLElement {
+        const item = this.local.get(conflict.itemId);
+        const winner = this.history.get(fieldKey(conflict.itemId, conflict.field));
+        const known = winner && winner.rev === conflict.currentRev;
+        const theirsWho = known ? winner.actor : 'someone else';
+        const theirsWhen = clock(known ? winner.at : conflict.createdAt);
+        return el(
+            'article',
+            { class: 'conflict-card' },
+            el('h3', {}, `${item?.room ?? 'Room'} · ${conflict.field}`),
+            el(
+                'div',
+                { class: 'sides' },
+                el(
+                    'div',
+                    { class: 'side mine' },
+                    el('span', { class: 'side-label' }, `Yours (${conflict.actor})`),
+                    el('p', {}, text(conflict.mine)),
+                ),
+                el(
+                    'div',
+                    { class: 'side theirs' },
+                    el('span', { class: 'side-label' }, `Theirs (${theirsWho} at ${theirsWhen})`),
+                    el('p', {}, text(conflict.theirs)),
+                ),
+            ),
+            el('p', { class: 'fine' }, `${item?.room ?? 'The room'} shows ${theirsWho}'s value until someone decides.`),
+            el(
+                'div',
+                { class: 'actions' },
+                el('button', { class: 'btn primary', onclick: () => void this.resolve(conflict, 'mine') }, 'Keep mine'),
+                el('button', { class: 'btn secondary', onclick: () => void this.resolve(conflict, 'theirs') }, 'Use theirs'),
+            ),
+        );
+    }
+
+    private panel(): HTMLElement {
+        const sent = this.entries.filter((entry) => entry.kind !== 'queued').slice().reverse();
+        const waitingFor = new Map(this.entries.filter((entry) => entry.kind === 'queued' && entry.opId).map((entry) => [entry.opId, entry]));
+        const section = el(
+            'section',
+            { class: `panel ${this.panelOpen ? 'open' : ''}` },
+            el(
+                'button',
+                { class: 'panel-head', 'data-focus': 'panel-toggle', onclick: () => { this.panelOpen = !this.panelOpen; this.render(); } },
+                el('span', { class: 'panel-title' }, 'Sync panel'),
+                el('span', { class: 'panel-count' }, `${this.queued.length} queued · ${sent.length} sent`),
+                el('span', { class: 'chev' }, this.panelOpen ? 'Hide' : 'Show'),
+            ),
+        );
+        if (!this.panelOpen) return section;
+
+        section.append(el('h3', { class: 'label' }, `Waiting to send (${this.queued.length})`));
+        if (this.queued.length === 0) section.append(el('p', { class: 'empty' }, 'Nothing waiting.'));
+        for (const entry of this.queued) {
+            const op = entry.op;
+            const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
+            const field = op.type === 'create' ? 'new item' : op.field;
+            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : text(op.value);
+            const written = waitingFor.get(op.opId)?.at;
+            section.append(
+                el(
+                    'div',
+                    { class: 'queue-row' },
+                    el('span', { class: 'op' }, shortId(op.opId)),
+                    el('span', { class: 'what' }, `${room} · ${field}: ${value}`),
+                    el('span', { class: 'when' }, written ? clock(written) : ''),
+                ),
+            );
+        }
+
+        section.append(el('h3', { class: 'label' }, 'What the server did'));
+        if (sent.length === 0) section.append(el('p', { class: 'empty' }, 'Nothing sent yet.'));
+        for (const entry of sent) section.append(
+            el(
+                'div',
+                { class: `log-row ${entry.kind}` },
+                el('span', { class: 'when' }, clock(entry.at)),
+                el('span', { class: 'op' }, entry.opId ? shortId(entry.opId) : ''),
+                el(
+                    'span',
+                    { class: 'what' },
+                    entry.kind === 'pulled' || entry.kind === 'error'
+                        ? entry.detail
+                        : `${entry.room} · ${entry.field}: ${entry.value} · ${entry.detail}`,
+                ),
+            ),
+        );
+        return section;
+    }
+}
+
+/**
+ * The page without a device is the way in: it opens the two phones and can put
+ * the demo data back. It owns no local database of its own.
+ */
+class Launcher {
+    private readonly api = new Api('');
+    private demo = false;
+    private notice: string | null = null;
+
+    constructor(private readonly root: HTMLElement) {}
+
+    async start(): Promise<void> {
+        try {
+            const health = await this.api.health();
+            this.demo = health.demo === true;
+        } catch {
+            this.demo = false;
+        }
+        this.render();
+    }
+
+    private async reset(): Promise<void> {
+        try {
+            await this.api.resetDemo();
+            this.notice = 'Demo data reset. Reload both phones.';
+        } catch (error) {
+            this.notice = `Could not reset: ${describe(error)}`;
+        }
+        this.render();
+    }
+
+    private render(): void {
+        this.root.replaceChildren(
+            el(
+                'div',
+                { class: 'launcher' },
+                el('h1', {}, 'Turnover'),
+                el('p', { class: 'lede' }, 'Offline-first housekeeping and maintenance for a small lodge. Two tabs, two phones, one server.'),
+                el(
+                    'ol',
+                    { class: 'steps' },
+                    el('li', {}, 'Open both phones below. Each tab keeps its own local database, so neither can read the other.'),
+                    el('li', {}, 'Turn sync off in both tabs. That is the corridor with no signal.'),
+                    el('li', {}, 'Open Room 4 in both and write a note. Neither note can leave its phone.'),
+                    el('li', {}, 'Turn sync back on, housekeeping first. Its note lands. The front desk note comes back as a conflict card with both values, who wrote each one and when.'),
+                ),
+                el(
+                    'div',
+                    { class: 'actions' },
+                    el('a', { class: 'btn primary', href: '/?device=housekeeping', target: '_blank', rel: 'noreferrer' }, 'Open the housekeeping phone'),
+                    el('a', { class: 'btn secondary', href: '/?device=front-desk', target: '_blank', rel: 'noreferrer' }, 'Open the front desk phone'),
+                ),
+                this.demo ? el('button', { class: 'ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
+                this.notice ? el('p', { class: 'notice' }, this.notice) : null,
+                el('p', { class: 'fine' }, 'Rooms, names and notes are fictional. Nothing leaves this machine.'),
+            ),
+        );
+    }
+}
+
+async function main(): Promise<void> {
+    const root = document.getElementById('app');
+    if (!root) return;
+    const role = new URLSearchParams(location.search).get('device');
+
+    if (role === null) {
+        await new Launcher(root).start();
+        return;
+    }
+
+    const device = DEVICES[role as Role];
+    if (!device) {
+        root.replaceChildren(el('p', { class: 'notice' }, `No phone called ${role}. Open the housekeeping or front desk phone.`));
+        return;
+    }
+    root.replaceChildren(el('p', { class: 'loading' }, 'Opening the local copy'));
+    await new App(device).start();
+}
+
+void main();

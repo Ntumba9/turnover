@@ -1,12 +1,22 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDatabase, port } from './config.js';
 import { migrate } from './db/migrate.js';
 import type { Db } from './db/types.js';
+import { resetDemo, seedDemo } from './demo/seed.js';
 import { applyBatch } from './sync/apply.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from './sync/read.js';
 import type { SyncRequest } from './sync/protocol.js';
+import { serveStatic } from './web/static.js';
 
 const MAX_BODY_BYTES = 1_000_000;
+const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+/** The reset route exists only for a demo run started with TURNOVER_DEMO=1. */
+function demoEnabled(): boolean {
+    return process.env.TURNOVER_DEMO === '1';
+}
 
 class HttpError extends Error {
     constructor(readonly status: number, message: string) {
@@ -66,7 +76,13 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
     const path = url.pathname;
 
     if (method === 'GET' && path === '/health') {
-        sendJson(response, 200, { ok: true });
+        sendJson(response, 200, { ok: true, demo: demoEnabled() });
+        return;
+    }
+
+    if (method === 'POST' && path === '/demo/reset') {
+        if (!demoEnabled()) throw new HttpError(404, 'no such route');
+        sendJson(response, 200, { seeded: await resetDemo(db) });
         return;
     }
 
@@ -118,6 +134,8 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
         return;
     }
 
+    if (method === 'GET' && (await serveStatic(publicDir, path, response))) return;
+
     throw new HttpError(404, 'no such route');
 }
 
@@ -153,6 +171,10 @@ export async function startServer(db: Db, listenPort: number): Promise<{ url: st
 if (import.meta.url === `file://${process.argv[1]}`) {
     const db = await openDatabase();
     await migrate(db);
+    if (demoEnabled()) {
+        const seeded = await seedDemo(db);
+        if (seeded) console.log(`seeded ${seeded} demo items`);
+    }
     const server = await startServer(db, port());
     console.log(`turnover listening on ${server.url}`);
     const shutdown = async () => {

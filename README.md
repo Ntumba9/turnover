@@ -4,7 +4,7 @@ Offline-first housekeeping and maintenance for small lodges.
 
 A housekeeper marks a room clean in a corridor with no signal. At the same moment the front desk adds a note to that same room. When the phones find signal again, both changes land. The one case that cannot be merged is shown to a person, with both values, instead of one of them being overwritten in silence.
 
-This repository is the sync engine. There is no user interface yet.
+It is a sync engine with the phone app on top: a housekeeping phone and a front desk phone, each with its own local copy of the rooms, each able to work with no signal at all.
 
 ## How it works
 
@@ -29,6 +29,35 @@ phone A (no signal)      phone B (no signal)
 2. When there is signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict row holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same data.
+
+## The app
+
+Open the page in two tabs. Each tab is a phone with its own database, its own outbox and its own switch for cutting sync, so the two tabs share nothing but the server.
+
+| Screen | What it is for |
+| --- | --- |
+| Housekeeping phone | The rooms for today, one tap from dirty to cleaning to ready to inspected, plus the note for the next person |
+| Front desk phone | The same rooms from the desk's side: notes, who a room is assigned to, and a maintenance ticket raised against a room |
+| Conflict card | Both values for one field, who wrote each one and when, with `Keep mine` and `Use theirs` |
+| Sync panel | What is waiting on this phone, and what the server did with everything it has already been sent |
+
+The phones write to IndexedDB and to the outbox, and nothing waits for the network. The engine is shared code: the browser imports the same `Outbox`, `LocalStore` and field rules the tests run against, compiled from `src/` by `npm run build:web`. Only the storage changes, from a map in memory to IndexedDB, and that is the one interface the engine already had.
+
+### The two tab demo
+
+```bash
+npm install
+npm run demo          # builds the browser bundle, seeds the rooms, serves on http://localhost:4000
+```
+
+1. Open `http://localhost:4000` and use the two buttons: one tab for the housekeeping phone, one for the front desk.
+2. Turn sync off in both tabs. That is the corridor with no signal.
+3. Open Room 4 in both and write a note. Both notes are on their own phone and nowhere else.
+4. Turn sync back on in the housekeeping tab. Its note lands.
+5. Turn sync on in the front desk tab. Its note comes back as a conflict card: the note that landed, who wrote it, when, and the note that did not.
+6. Decide. `Keep mine` writes the front desk note as the next version and both phones pull it. `Use theirs` closes the conflict and keeps what the server holds.
+
+`Reset the demo data` on the front page puts the seeded rooms back. It exists only when the service was started with `TURNOVER_DEMO=1`, which `npm run demo` does.
 
 ## The decisions
 
@@ -114,7 +143,7 @@ Taking `mine` writes the value as a new change, and only while the field still s
 ```bash
 npm install
 npm run migrate
-npm run dev          # http://localhost:4000
+npm run dev          # http://localhost:4000, builds the browser bundle first
 ```
 
 With no configuration the service runs on PGlite, the Postgres engine compiled to WebAssembly, kept in `data/pglite`. That keeps a local run to one command and no database install.
@@ -152,9 +181,18 @@ npm test
 
 - The same two cases over HTTP, through the real server and routes.
 
+`test/two-devices.test.ts`
+
+- The demo, driven the way the app drives it: two phones with two local copies, both offline, the same field edited on both. The first to reconnect lands, the second gets a conflict carrying both values, the winner and its time. Resolving with mine writes the next version and both phones converge on it. Resolving with theirs keeps what the server holds.
+- A status change that breaks the rule is refused with the reason, and the record is untouched.
+
+`test/web.test.ts`
+
+- The app is served from the repository, and a path outside it is not.
+- The demo rooms are seeded once, a reset puts the same rooms back, and the reset route answers only in a demo run.
+
 ## What is not built yet
 
-- The phone app. The engine and the outbox exist; the screens, the IndexedDB store and the two tab demo do not.
 - Accounts, passwords and roles. Who changed what is self-declared, and the server takes the name the client sends.
 - Photos. Damage reports need them, and they need their own upload queue.
 - Hard deletes, and conflicts between two people deleting the same item.
@@ -163,4 +201,4 @@ npm test
 
 ## Data
 
-The rooms in the seed data are fictional. No client data is in this repository, and nothing here connects to a live property system.
+The rooms in the seed data are fictional, and the notes in the demo are written for it. No client data is in this repository, and nothing here connects to a live property system. The shape of the app comes from work on a booking and operations platform for KwaNomzi Boutique Lodge; no code or data from that work is here.
