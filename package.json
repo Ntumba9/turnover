@@ -1,0 +1,24 @@
+{
+  "name": "turnover",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline-first operations for small lodges. Local writes, per-field versions, conflicts a person resolves.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate": "node --import tsx src/db/migrate.ts",
+    "dev": "node --import tsx src/server.ts",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.2.17",
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "pg": "^8.13.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
