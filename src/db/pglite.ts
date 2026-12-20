@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import type { Db, QueryResult } from './types.js';
 
@@ -36,6 +38,10 @@ class PgliteDb implements Db {
 
 /** Opens a PGlite database. Pass a directory to persist, or nothing for memory. */
 export async function connectPglite(dataDir?: string): Promise<Db> {
+    if (dataDir) {
+        // PGlite creates the database directory itself, but not its parent.
+        await mkdir(dirname(resolve(dataDir)), { recursive: true });
+    }
     const db = dataDir ? await PGlite.create(dataDir) : new PGlite();
     return new PgliteDb(db as unknown as Executor);
 }
