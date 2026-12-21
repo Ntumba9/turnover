@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/types.js';
-import type { FieldKey, ItemKind } from '../domain/fields.js';
+import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import type { ChangeRow } from './protocol.js';
 
 export interface PulledChanges {
@@ -171,13 +171,17 @@ export async function listConflicts(db: Db, openOnly = true): Promise<ConflictVi
 export type ResolveOutcome =
     | { status: 'resolved'; conflict: ConflictView }
     | { status: 'not_found' }
-    | { status: 'moved'; currentRev: number };
+    | { status: 'moved'; currentRev: number }
+    | { status: 'illegal'; reason: string };
 
 /**
  * A person has seen both values. Taking theirs just closes the conflict; taking
  * mine writes my value as a new change, and only while the field still sits at
  * the version the conflict recorded. If it moved again, the resolution is
- * refused and the client is told to reload rather than overwrite blind.
+ * refused and the conflict is brought up to date with what the field now holds,
+ * so the next decision is made against the truth rather than a version nobody
+ * can see. A status change that the rules forbid is refused for the same reason
+ * an ordinary write would be: the resolution path is not a way around them.
  */
 export async function resolveConflict(
     db: Db,
@@ -194,13 +198,27 @@ export async function resolveConflict(
         if (conflict.resolved_at) return { status: 'resolved', conflict: toConflict(conflict) };
 
         if (args.resolution === 'mine') {
-            const current = await tx.query<{ rev: number }>(
-                `SELECT rev FROM work_item_field WHERE item_id = $1 AND field = $2 FOR UPDATE`,
+            const current = await tx.query<{ rev: number; value: unknown }>(
+                `SELECT rev, value FROM work_item_field WHERE item_id = $1 AND field = $2 FOR UPDATE`,
                 [conflict.item_id, conflict.field],
             );
-            const rev = current.rows[0]?.rev;
-            if (rev === undefined || rev !== conflict.current_rev) {
-                return { status: 'moved', currentRev: rev ?? 0 };
+            const row = current.rows[0];
+            if (!row || row.rev !== conflict.current_rev) {
+                if (row) {
+                    await tx.query(
+                        `UPDATE conflict SET theirs = $2::jsonb, current_rev = $3, created_at = now()
+                         WHERE id = $1 AND resolved_at IS NULL`,
+                        [args.conflictId, JSON.stringify(row.value), row.rev],
+                    );
+                }
+                return { status: 'moved', currentRev: row?.rev ?? 0 };
+            }
+            if (conflict.field === 'status') {
+                const item = await tx.query<{ kind: ItemKind }>('SELECT kind FROM work_item WHERE id = $1', [conflict.item_id]);
+                const kind = item.rows[0]?.kind;
+                if (kind && !canTransition(kind, String(row.value), String(conflict.mine))) {
+                    return { status: 'illegal', reason: `status cannot move from ${String(row.value)} to ${String(conflict.mine)}` };
+                }
             }
             const updated = await tx.query<{ rev: number }>(
                 `UPDATE work_item_field SET value = $3::jsonb, rev = rev + 1, actor = $4, updated_at = now()
@@ -214,7 +232,7 @@ export async function resolveConflict(
                     conflict.item_id,
                     conflict.field,
                     JSON.stringify(conflict.mine),
-                    updated.rows[0]?.rev ?? rev + 1,
+                    updated.rows[0]?.rev ?? row.rev + 1,
                     args.actor,
                     args.deviceId,
                     randomUUID(),

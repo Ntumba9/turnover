@@ -130,6 +130,7 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
         const outcome = await resolveConflict(db, { conflictId: resolve[1]!, resolution, actor, deviceId });
         if (outcome.status === 'not_found') throw new HttpError(404, 'no such conflict');
         if (outcome.status === 'moved') throw new HttpError(409, 'the field changed again; reload before resolving');
+        if (outcome.status === 'illegal') throw new HttpError(409, outcome.reason);
         sendJson(response, 200, { conflict: outcome.conflict });
         return;
     }

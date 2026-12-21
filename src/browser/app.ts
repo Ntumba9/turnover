@@ -466,7 +466,7 @@ class App {
             await this.pull();
         } catch (error) {
             if (error instanceof ApiError && error.status === 409) {
-                this.notice = 'The field changed again. The latest values were loaded; look before deciding.';
+                this.notice = `${error.message}. The latest values were loaded; look before deciding.`;
                 await this.pull();
             } else {
                 this.syncError = describe(error);
@@ -813,8 +813,11 @@ class App {
                     { class: 'what' },
                     entry.kind === 'pulled' || entry.kind === 'error'
                         ? entry.detail
-                        : `${entry.room} · ${entry.field}: ${entry.value} · ${entry.detail}`,
+                        : `${entry.room} · ${entry.field}: ${entry.value}`,
                 ),
+                entry.kind === 'pulled' || entry.kind === 'error'
+                    ? null
+                    : el('span', { class: 'detail' }, entry.detail),
             ),
         );
         return section;
