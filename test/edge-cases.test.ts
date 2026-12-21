@@ -211,3 +211,195 @@ test('a second stale write to a field already in conflict refreshes the one conf
     assert.equal(open[0]?.theirs, 'Bathroom floor still wet.');
     assert.equal((await serverNote(server.url, ROOM_4))?.value, 'Bathroom floor still wet.');
 });
+
+test('a second create for an item that already exists is refused, and the first stands', async (t) => {
+    const db = await freshDb();
+    await seedDemo(db);
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const housekeeping = device(server.url, 'phone-housekeeping', 'Nomsa');
+    const frontDesk = device(server.url, 'phone-front-desk', 'Thabo');
+    await bootstrap(server.url, housekeeping);
+    await bootstrap(server.url, frontDesk);
+
+    const itemId = crypto.randomUUID();
+    await housekeeping.outbox.create({
+        id: itemId,
+        kind: 'maintenance',
+        room: 'Room 5',
+        serviceDate: '2026-12-21',
+        fields: { status: 'open', note: 'Shower head loose.' },
+    });
+    const created = await housekeeping.outbox.flush(0);
+    assert.equal(created.applied.length, 1);
+
+    // The same item id arrives again under a different operation id.
+    await frontDesk.outbox.create({
+        id: itemId,
+        kind: 'maintenance',
+        room: 'Room 5',
+        serviceDate: '2026-12-21',
+        fields: { status: 'open', note: 'Shower head loose.' },
+    });
+    const second = await frontDesk.outbox.flush(0);
+    assert.equal(second.applied.length, 0);
+    assert.equal(second.rejected.length, 1);
+    const rejected = second.rejected[0];
+    if (rejected?.status !== 'rejected') throw new Error('expected a rejection');
+    assert.match(rejected.reason, /already exists/);
+
+    const fields = await itemFields(server.url, itemId);
+    assert.equal(fields.note?.value, 'Shower head loose.');
+    assert.equal(fields.note?.rev, 1, 'the refusal wrote nothing');
+});
+
+test('a field the item kind does not carry is refused, and nothing is written', async (t) => {
+    const db = await freshDb();
+    await seedDemo(db);
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const housekeeping = device(server.url, 'phone-housekeeping', 'Nomsa');
+    await bootstrap(server.url, housekeeping);
+
+    // Priority belongs to maintenance tickets, not rooms.
+    await housekeeping.outbox.set(ROOM_4, 'priority', 'urgent');
+    const report = await housekeeping.outbox.flush(0);
+    assert.equal(report.rejected.length, 1);
+    const rejected = report.rejected[0];
+    if (rejected?.status !== 'rejected') throw new Error('expected a rejection');
+    assert.match(rejected.reason, /no priority field/);
+
+    const fields = await itemFields(server.url, ROOM_4);
+    assert.equal(fields.priority, undefined);
+    assert.equal(fields.status?.rev, 1);
+});
+
+test('a held change whose winning value is empty can be resolved either way', async (t) => {
+    const db = await freshDb();
+    await seedDemo(db);
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const housekeeping = device(server.url, 'phone-housekeeping', 'Nomsa');
+    const frontDesk = device(server.url, 'phone-front-desk', 'Thabo');
+    await bootstrap(server.url, housekeeping);
+    await bootstrap(server.url, frontDesk);
+
+    // Room 4 is assigned to Nomsa. The corridor phone clears the assignee.
+    await housekeeping.outbox.set(ROOM_4, 'assignee', null);
+    await housekeeping.outbox.flush(0);
+    assert.equal((await itemFields(server.url, ROOM_4)).assignee?.value, null);
+
+    // The front desk, still holding the old version, assigns someone.
+    await frontDesk.outbox.set(ROOM_4, 'assignee', 'Lerato');
+    const report = await frontDesk.outbox.flush(0);
+    settle(frontDesk, report);
+    const conflict = report.conflicts[0];
+    if (conflict?.status !== 'conflict') throw new Error('expected a conflict');
+    assert.equal(conflict.theirs, null, 'an empty value is a value, not a missing conflict');
+
+    const open = await openConflicts(server.url);
+    assert.equal(open.length, 1);
+    assert.equal(open[0]?.theirs, null);
+    assert.equal(open[0]?.mine, 'Lerato');
+
+    // Keeping mine writes it over the empty value.
+    assert.equal((await resolve(server.url, conflict.conflictId, 'mine', 'Thabo', 'phone-front-desk')).status, 200);
+    assert.equal((await itemFields(server.url, ROOM_4)).assignee?.value, 'Lerato');
+    assert.equal((await openConflicts(server.url)).length, 0);
+
+    // And the other way round: the empty value wins, and the conflict closes.
+    await housekeeping.outbox.set(ROOM_4, 'note', null);
+    await housekeeping.outbox.flush(0);
+    await frontDesk.outbox.set(ROOM_4, 'note', 'Guest asked for a late check-out.');
+    const noteReport = await frontDesk.outbox.flush(0);
+    settle(frontDesk, noteReport);
+    const noteConflict = noteReport.conflicts[0];
+    if (noteConflict?.status !== 'conflict') throw new Error('expected a note conflict');
+    assert.equal(noteConflict.theirs, null);
+    assert.equal((await resolve(server.url, noteConflict.conflictId, 'theirs', 'Thabo', 'phone-front-desk')).status, 200);
+    assert.equal((await itemFields(server.url, ROOM_4)).note?.value, null);
+    assert.equal((await openConflicts(server.url)).length, 0);
+});
+
+test('a phone with a wrong clock cannot reorder anything', async (t) => {
+    const db = await freshDb();
+    await seedDemo(db);
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const post = async (body: unknown): Promise<{ results: { status: string }[]; cursor: number }> =>
+        (await (
+            await fetch(`${server.url}/sync`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+        ).json()) as { results: { status: string }[]; cursor: number };
+
+    // A phone a few years ahead, then one a few years behind, arriving in that order.
+    const first = await post({
+        deviceId: 'phone-ahead',
+        actor: 'Nomsa',
+        ops: [
+            {
+                type: 'set',
+                opId: crypto.randomUUID(),
+                itemId: ROOM_4,
+                field: 'note',
+                value: 'written by a phone set to 2030',
+                baseRev: 1,
+                clientTs: '2030-01-01T00:00:00.000Z',
+            },
+        ],
+    });
+    assert.equal(first.results[0]?.status, 'applied');
+
+    const second = await post({
+        deviceId: 'phone-behind',
+        actor: 'Thabo',
+        ops: [
+            {
+                type: 'set',
+                opId: crypto.randomUUID(),
+                itemId: ROOM_4,
+                field: 'note',
+                value: 'written by a phone set to 2000',
+                baseRev: 2,
+                clientTs: '2000-01-01T00:00:00.000Z',
+            },
+        ],
+    });
+    assert.equal(second.results[0]?.status, 'applied');
+
+    // The record carries server time, and the later arrival is the later change.
+    const fields = (await (await fetch(`${server.url}/items/${ROOM_4}`)).json()) as {
+        item: { fields: { note: { value: string; rev: number; updatedAt: string } } };
+    };
+    const stamp = Date.parse(fields.item.fields.note.updatedAt);
+    assert.ok(Math.abs(Date.now() - stamp) < 5 * 60 * 1000, 'the change is stamped with server time, not the phone clock');
+    assert.equal(fields.item.fields.note.rev, 3);
+    assert.equal(fields.item.fields.note.value, 'written by a phone set to 2000');
+
+    const changes = (await (await fetch(`${server.url}/changes?cursor=0&limit=500`)).json()) as {
+        changes: { seq: number; actor: string; value: unknown; at: string }[];
+    };
+    const mine = changes.changes.filter((change) => typeof change.value === 'string' && change.value.startsWith('written by a phone'));
+    assert.equal(mine.length, 2);
+    assert.deepEqual(mine.map((change) => change.actor), ['Nomsa', 'Thabo'], 'arrival order decides, not the phone clock');
+    for (const change of mine) assert.ok(Math.abs(Date.now() - Date.parse(change.at)) < 5 * 60 * 1000);
+});

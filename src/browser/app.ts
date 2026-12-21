@@ -31,6 +31,13 @@ const DEVICES: Record<Role, DeviceConfig> = {
     },
 };
 
+const FIELD_LABEL: Record<string, string> = {
+    status: 'Status',
+    assignee: 'Assigned to',
+    note: 'Note',
+    priority: 'Priority',
+};
+
 const STATUS_LABEL: Record<string, string> = {
     dirty: 'Dirty',
     cleaning: 'Cleaning',
@@ -738,7 +745,16 @@ class App {
         return el(
             'article',
             { class: 'conflict-card' },
-            el('h3', {}, `${item?.room ?? 'Room'} · ${conflict.field}`),
+            el(
+                'button',
+                {
+                    class: 'conflict-title',
+                    onclick: () => {
+                        if (item) this.select(item.id);
+                    },
+                },
+                `${item?.room ?? 'Room'} · ${FIELD_LABEL[conflict.field] ?? conflict.field}`,
+            ),
             el(
                 'div',
                 { class: 'sides' },
@@ -767,6 +783,7 @@ class App {
 
     private panel(): HTMLElement {
         const sent = this.entries.filter((entry) => entry.kind !== 'queued').slice().reverse();
+        const opsSent = this.entries.filter((entry) => entry.opId && entry.kind !== 'queued').length;
         const waitingFor = new Map(this.entries.filter((entry) => entry.kind === 'queued' && entry.opId).map((entry) => [entry.opId, entry]));
         const section = el(
             'section',
@@ -775,7 +792,7 @@ class App {
                 'button',
                 { class: 'panel-head', 'data-focus': 'panel-toggle', onclick: () => { this.panelOpen = !this.panelOpen; this.render(); } },
                 el('span', { class: 'panel-title' }, 'Sync panel'),
-                el('span', { class: 'panel-count' }, `${this.queued.length} queued · ${sent.length} sent`),
+                el('span', { class: 'panel-count' }, `${this.queued.length} queued · ${opsSent} sent`),
                 el('span', { class: 'chev' }, this.panelOpen ? 'Hide' : 'Show'),
             ),
         );
@@ -794,7 +811,7 @@ class App {
                     'div',
                     { class: 'queue-row' },
                     el('span', { class: 'op' }, shortId(op.opId)),
-                    el('span', { class: 'what' }, `${room} · ${field}: ${value}`),
+                    el('span', { class: 'what' }, `${room} · ${FIELD_LABEL[field] ?? field}: ${value}`),
                     el('span', { class: 'when' }, written ? clock(written) : ''),
                 ),
             );
@@ -813,7 +830,7 @@ class App {
                     { class: 'what' },
                     entry.kind === 'pulled' || entry.kind === 'error'
                         ? entry.detail
-                        : `${entry.room} · ${entry.field}: ${entry.value}`,
+                        : `${entry.room} · ${FIELD_LABEL[entry.field] ?? entry.field}: ${entry.value}`,
                 ),
                 entry.kind === 'pulled' || entry.kind === 'error'
                     ? null

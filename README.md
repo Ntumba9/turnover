@@ -79,7 +79,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 20 tests, 0 failures, about 35 seconds
+npm test              # 25 tests, 0 failures, about 45 seconds
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -89,7 +89,8 @@ npm run typecheck     # server and browser projects, no errors
 | `test/outbox.test.ts` | Two edits to one field collapse into one operation keeping the original base version, a dropped connection keeps the queue, the retry applies exactly once |
 | `test/http.test.ts` | The same cases through the real server and routes |
 | `test/two-devices.test.ts` | The demo end to end: two local copies, both offline, the same field, one lands, the other becomes a conflict with both values, the winner and its time, then `mine` and `theirs` both converge |
-| `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up |
+| `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
+| `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.

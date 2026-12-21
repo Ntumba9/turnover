@@ -418,10 +418,21 @@ textarea.input {
     gap: 8px;
 }
 
-.conflict-card h3 {
+.conflict-title {
     margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
     font-size: 15px;
     font-weight: 700;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.conflict-title:hover {
+    text-decoration: underline;
 }
 
 .sides {
