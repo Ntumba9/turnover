@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEMO_ITEMS, resetDemo, seedDemo } from '../src/demo/seed.js';
-import { startServer } from '../src/server.js';
+import { startServer } from '../src/dev-server.js';
 import { applyBatch } from '../src/sync/apply.js';
 import { count, freshDb } from './helpers.js';
 

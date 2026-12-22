@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { seedDemo } from '../src/demo/seed.js';
-import { startServer } from '../src/server.js';
+import { startServer } from '../src/dev-server.js';
 import { freshDb } from './helpers.js';
 
 test('a pull longer than one page reports more and continues from its cursor', async (t) => {
