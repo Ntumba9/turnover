@@ -36,5 +36,6 @@ class PgDb implements Db {
 }
 
 export function connectPg(connectionString: string): Db {
-    return new PgDb(new pg.Pool({ connectionString, max: 10 }), true);
+    const max = Number(process.env.PG_POOL_MAX ?? 10);
+    return new PgDb(new pg.Pool({ connectionString, max: Number.isFinite(max) && max > 0 ? max : 10 }), true);
 }

@@ -13,7 +13,9 @@
     "migrate": "node --import tsx src/db/migrate.ts",
     "dev": "npm run build:web && node --import tsx src/server.ts",
     "demo": "npm run build:web && TURNOVER_DEMO=1 node --import tsx src/server.ts",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "build:server": "tsc -p tsconfig.api.json",
+    "build": "npm run build:web && npm run build:server"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",

@@ -5,10 +5,8 @@ import { openDatabase, port } from './config.js';
 import { migrate } from './db/migrate.js';
 import type { Db } from './db/types.js';
 import { resetDemo, seedDemo } from './demo/seed.js';
-import { applyBatch } from './sync/apply.js';
-import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from './sync/read.js';
-import type { SyncRequest } from './sync/protocol.js';
-import { serveStatic } from './web/static.js';
+import { handleRequest, HttpError, isMissingRoute } from './http/router.js';
+import { readStatic } from './web/static.js';
 
 const MAX_BODY_BYTES = 1_000_000;
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -16,12 +14,6 @@ const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 /** The reset route exists only for a demo run started with TURNOVER_DEMO=1. */
 function demoEnabled(): boolean {
     return process.env.TURNOVER_DEMO === '1';
-}
-
-class HttpError extends Error {
-    constructor(readonly status: number, message: string) {
-        super(message);
-    }
 }
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
@@ -50,35 +42,14 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
     }
 }
 
-function parseSyncRequest(body: unknown): SyncRequest {
-    if (!body || typeof body !== 'object') throw new HttpError(400, 'body must be an object');
-    const input = body as Record<string, unknown>;
-    const deviceId = input.deviceId;
-    const actor = input.actor;
-    const ops = input.ops;
-    if (typeof deviceId !== 'string' || deviceId.length === 0 || deviceId.length > 64) {
-        throw new HttpError(400, 'deviceId is required');
-    }
-    if (typeof actor !== 'string' || actor.length === 0 || actor.length > 80) {
-        throw new HttpError(400, 'actor is required');
-    }
-    if (!Array.isArray(ops)) throw new HttpError(400, 'ops must be an array');
-    if (ops.length > 200) throw new HttpError(400, 'at most 200 operations per request');
-    const cursor = input.cursor;
-    if (cursor !== undefined && (typeof cursor !== 'number' || !Number.isInteger(cursor) || cursor < 0)) {
-        throw new HttpError(400, 'cursor must be a non-negative integer');
-    }
-    return { deviceId, actor, ops: ops as SyncRequest['ops'], cursor: cursor as number | undefined };
-}
-
+/**
+ * The local server: the shared API, the files in public/, and the demo reset that
+ * only a local demo run gets. The deployed function mounts the same API without
+ * that route, which is why a public deployment cannot be wiped from a browser.
+ */
 async function route(db: Db, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
     const method = request.method ?? 'GET';
     const path = url.pathname;
-
-    if (method === 'GET' && path === '/health') {
-        sendJson(response, 200, { ok: true, demo: demoEnabled() });
-        return;
-    }
 
     if (method === 'POST' && path === '/demo/reset') {
         if (!demoEnabled()) throw new HttpError(404, 'no such route');
@@ -86,56 +57,28 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
         return;
     }
 
-    if (method === 'POST' && path === '/sync') {
-        const body = await readJson(request);
-        sendJson(response, 200, await applyBatch(db, parseSyncRequest(body)));
+    const body = method === 'POST' || method === 'PUT' ? await readJson(request) : null;
+
+    try {
+        const answer = await handleRequest(db, { method, path, query: url.searchParams, body }, { demo: demoEnabled() });
+        sendJson(response, answer.status, answer.body);
         return;
+    } catch (error) {
+        if (!isMissingRoute(error)) throw error;
     }
 
-    if (method === 'GET' && path === '/changes') {
-        const cursor = Number(url.searchParams.get('cursor') ?? 0);
-        if (!Number.isInteger(cursor) || cursor < 0) throw new HttpError(400, 'cursor must be a non-negative integer');
-        const limit = Math.min(Number(url.searchParams.get('limit') ?? 200), 500);
-        sendJson(response, 200, await pullChanges(db, cursor, limit));
-        return;
+    if (method === 'GET') {
+        const file = await readStatic(publicDir, path);
+        if (file) {
+            response.writeHead(200, {
+                'content-type': file.type,
+                'content-length': file.body.byteLength,
+                'cache-control': 'no-store',
+            });
+            response.end(file.body);
+            return;
+        }
     }
-
-    if (method === 'GET' && path === '/items') {
-        sendJson(response, 200, { items: await listItems(db) });
-        return;
-    }
-
-    if (method === 'GET' && path.startsWith('/items/')) {
-        const item = await getItem(db, path.slice('/items/'.length));
-        if (!item) throw new HttpError(404, 'no such item');
-        sendJson(response, 200, { item });
-        return;
-    }
-
-    if (method === 'GET' && path === '/conflicts') {
-        const openOnly = url.searchParams.get('open') !== 'false';
-        sendJson(response, 200, { conflicts: await listConflicts(db, openOnly) });
-        return;
-    }
-
-    const resolve = /^\/conflicts\/([0-9a-f-]{36})\/resolve$/.exec(path);
-    if (method === 'POST' && resolve) {
-        const body = (await readJson(request)) as Record<string, unknown> | null;
-        const resolution = body?.resolution;
-        const actor = body?.actor;
-        const deviceId = body?.deviceId;
-        if (resolution !== 'mine' && resolution !== 'theirs') throw new HttpError(400, 'resolution must be mine or theirs');
-        if (typeof actor !== 'string' || actor.length === 0) throw new HttpError(400, 'actor is required');
-        if (typeof deviceId !== 'string' || deviceId.length === 0) throw new HttpError(400, 'deviceId is required');
-        const outcome = await resolveConflict(db, { conflictId: resolve[1]!, resolution, actor, deviceId });
-        if (outcome.status === 'not_found') throw new HttpError(404, 'no such conflict');
-        if (outcome.status === 'moved') throw new HttpError(409, 'the field changed again; reload before resolving');
-        if (outcome.status === 'illegal') throw new HttpError(409, outcome.reason);
-        sendJson(response, 200, { conflict: outcome.conflict });
-        return;
-    }
-
-    if (method === 'GET' && (await serveStatic(publicDir, path, response))) return;
 
     throw new HttpError(404, 'no such route');
 }

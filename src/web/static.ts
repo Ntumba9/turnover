@@ -1,6 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import type { ServerResponse } from 'node:http';
 
 const TYPES: Record<string, string> = {
     '.html': 'text/html; charset=utf-8',
@@ -12,32 +11,30 @@ const TYPES: Record<string, string> = {
     '.ico': 'image/x-icon',
 };
 
+export interface StaticFile {
+    body: Buffer;
+    type: string;
+}
+
 /**
- * Serves the app from `root`. Only files under that directory are reachable:
+ * Reads a file from the app directory. Only files under `root` are reachable:
  * a path that resolves outside it, or that names a directory, is not served.
- * Returns false so the caller can answer 404.
+ * Returns null so the caller can answer 404.
  */
-export async function serveStatic(root: string, pathname: string, response: ServerResponse): Promise<boolean> {
+export async function readStatic(root: string, pathname: string): Promise<StaticFile | null> {
     let decoded: string;
     try {
         decoded = decodeURIComponent(pathname);
     } catch {
-        return false;
+        return null;
     }
     const base = resolve(root);
     const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
     const target = resolve(base, relative);
-    if (target !== base && !target.startsWith(`${base}${sep}`)) return false;
+    if (target !== base && !target.startsWith(`${base}${sep}`)) return null;
 
     const info = await stat(target).catch(() => null);
-    if (!info?.isFile()) return false;
+    if (!info?.isFile()) return null;
 
-    const body = await readFile(target);
-    response.writeHead(200, {
-        'content-type': TYPES[extname(target)] ?? 'application/octet-stream',
-        'content-length': body.byteLength,
-        'cache-control': 'no-store',
-    });
-    response.end(body);
-    return true;
+    return { body: await readFile(target), type: TYPES[extname(target)] ?? 'application/octet-stream' };
 }
