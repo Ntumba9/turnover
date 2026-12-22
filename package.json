@@ -11,8 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
     "build:web": "tsc -p tsconfig.browser.json",
     "migrate": "node --import tsx src/db/migrate.ts",
-    "dev": "npm run build:web && node --import tsx src/dev-server.ts",
-    "demo": "npm run build:web && TURNOVER_DEMO=1 node --import tsx src/dev-server.ts",
+    "dev": "npm run build:web && node --import tsx src/server.ts",
+    "demo": "npm run build:web && TURNOVER_DEMO=1 node --import tsx src/server.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "build:server": "tsc -p tsconfig.api.json && rm -rf api/lib/migrations && cp -r migrations api/lib/migrations",
     "build": "npm run build:web && npm run build:server"

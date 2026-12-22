@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startServer } from '../src/dev-server.js';
+import { startServer } from '../src/server.js';
 import { freshDb } from './helpers.js';
 
 test('the sync endpoint applies a create and reports a conflict over HTTP', async () => {
