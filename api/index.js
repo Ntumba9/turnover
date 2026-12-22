@@ -1,6 +1,7 @@
-// The deployed entry point. Everything it does lives in src/http, compiled to
-// dist by the build, so the deployed app runs the same code the tests drive.
-import { bootstrap } from '../dist/http/lambda.js';
+// The deployed entry point. Everything it does lives in src/http, compiled into
+// api/lib by the build so the function carries it, and the app runs the same code
+// the tests drive.
+import { bootstrap } from './lib/http/lambda.js';
 
 let ready;
 function prepared() {

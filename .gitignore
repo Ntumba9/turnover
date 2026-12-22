@@ -6,3 +6,4 @@ data/
 public/js/
 dist/
 .vercel/
+api/lib/
