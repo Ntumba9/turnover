@@ -59,6 +59,15 @@ npm install
 npm run demo          # builds the browser bundle, seeds the rooms, serves http://localhost:4000
 ```
 
+## The live demo
+
+<https://turnover-alpha.vercel.app>
+
+The same build runs on Vercel as a single serverless function with a Neon Postgres database behind it. Two things differ from the local run:
+
+- **One shared database.** Everyone who opens the link sees the same seven rooms and the same notes, and a note someone leaves is still there for the next person. It holds the fictional demo data only.
+- **No reset.** The reset route is not part of the deployed build; it exists only in `npm run demo` on a laptop.
+
 `npm run dev` runs the same service without the demo seed and without the reset route. With no configuration the database is PGlite, Postgres compiled to WebAssembly, kept in `data/pglite`; set `DATABASE_URL` to run against a real Postgres.
 
 ### The two tab demo
@@ -79,7 +88,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 25 tests, 0 failures, about 45 seconds
+npm test              # 30 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -102,7 +111,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Hard deletes**, and conflicts between two people deleting the same item. Clearing a field to null works and is tested; removing a row is not.
 - **Background sync while the app is closed.** The phones sync while a tab is open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
-- **Rate limits and abuse.** There are none; this runs on a laptop.
+- **Rate limits and abuse.** There are none, and there is no login. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
 ## Where the code is
 
@@ -115,6 +124,10 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 | `public/` | The page and its stylesheet. `public/js` is built from `src` by `npm run build:web` |
 | `migrations/` | Plain SQL |
 | `test/` | Everything above |
+
+## How it is deployed
+
+`vercel.json` sets `framework` to `null` so Vercel does not claim `src/server.ts` as a function, builds the browser bundle and the server, and rewrites every path to `api/index.js`. That entry is thin: it memoises a bootstrap that migrates the database and seeds the rooms once, then hands each request to the same router the local server uses. The compiled server and the SQL migrations are emitted under `api/`, because that is the only directory the deployed function carries.
 
 ## Data
 

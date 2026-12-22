@@ -895,7 +895,13 @@ class Launcher {
                 ),
                 this.demo ? el('button', { class: 'ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
                 this.notice ? el('p', { class: 'notice' }, this.notice) : null,
-                el('p', { class: 'fine' }, 'Rooms, names and notes are fictional. Nothing leaves this machine.'),
+                el(
+                    'p',
+                    { class: 'fine' },
+                    this.demo
+                        ? 'Rooms, names and notes are fictional. Nothing leaves this machine.'
+                        : 'Rooms, names and notes are fictional. This demo saves to one shared database, so anyone with the link sees the same rooms.',
+                ),
             ),
         );
     }
