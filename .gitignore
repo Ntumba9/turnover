@@ -7,3 +7,4 @@ public/js/
 dist/
 .vercel/
 api/lib/
+api/migrations/
