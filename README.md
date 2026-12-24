@@ -2,11 +2,11 @@
 
 Offline-first housekeeping and maintenance for a small lodge. Two phones, no signal, one record.
 
-| Housekeeping phone, sync cut, note waiting | Front desk phone, the same room, a decision to make |
+| Housekeeping phone, sync cut, a change waiting | Front desk phone, the same room, a decision to make |
 | --- | --- |
-| ![Housekeeping phone offline with a queued note](docs/offline.png) | ![Front desk phone showing a conflict with both notes](docs/conflict.png) |
+| ![Housekeeping phone with Room 4 marked Dirty and one change waiting to sync](screenshots/offline.png) | ![Front desk phone showing the conflict card for Room 4's note, with both values and who wrote each](screenshots/conflict.png) |
 
-Both screenshots are the running app, taken from a scripted run of the demo below.
+Both are the running app, captured by a script that drives two browser tabs through the demo below.
 
 ## The problem
 
@@ -84,13 +84,21 @@ The same build runs on Vercel as a single serverless function with a Neon Postgr
 
 Each tab is a separate phone: its own IndexedDB database, its own outbox, its own switch. The only thing they share is the server.
 
+The room list is the screen a housekeeper works from: the room, its state, who has it, the note from the last person, and the one thing to do next. Nothing on it is decoration.
+
+![The housekeeping phone's room list: seven rooms, each with its state, its assignee, the note and the next action](screenshots/room-list.png)
+
+A room opens to the full record: status and who can move it, the assignee, the note, and the way to remove the room. The status change is the only filled button on the screen.
+
+![One room on the housekeeping phone: status, assignee, note and the remove action](screenshots/room-detail.png)
+
 The same phones remove rooms. Open one and use `Remove this room`. If the other phone changed the room after this one last synced, the removal comes back as a decision with what changed and who changed it.
 
-![A removal held against a change made after the phone last looked](docs/delete-conflict.png)
+![The conflict card for a removal, showing what changed since the phone last synced](screenshots/delete-conflict.png)
 
 The sync panel, below the rooms, is the receipt: every operation that left the phone with its id, and what the server did with it.
 
-![The sync panel: operations sent and what the server did with them](docs/sync-panel.png)
+![The sync panel open: each operation with its id, and what the server did with it](screenshots/sync-panel.png)
 
 ## What is tested
 
