@@ -1,0 +1,169 @@
+"""Turning the API's answers into the report a manager reads at the end of a shift.
+
+Everything here is pure: the same inputs give the same report, and the clock is
+passed in rather than read, so the tests can pin a day.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, tzinfo
+from typing import Iterable, Mapping
+
+from .model import (
+    Change,
+    ChangeLine,
+    Conflict,
+    Item,
+    OpenConflict,
+    OverdueRoom,
+    RemovalLine,
+    Report,
+)
+
+FIELD_NAMES = {
+    "status": "Status",
+    "assignee": "Assigned to",
+    "note": "Note",
+    "priority": "Priority",
+    "record": "Removal",
+}
+
+
+def field_name(field: str) -> str:
+    return FIELD_NAMES.get(field, field)
+
+
+def describe(value: object) -> str:
+    if value is None:
+        return "cleared"
+    if isinstance(value, str):
+        return value if value else "cleared"
+    return str(value)
+
+
+def day_window(day: date, tz: tzinfo) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time.min, tzinfo=tz)
+    return start, start + timedelta(days=1)
+
+
+def build_report(
+    *,
+    items: Iterable[Item],
+    changes: Iterable[Change],
+    conflicts: Iterable[Conflict],
+    day: date,
+    now: datetime,
+    tz: tzinfo,
+    checkout: time,
+    item_lookup: Mapping[str, Item] | None = None,
+) -> Report:
+    """What happened today, and what is still waiting for somebody."""
+    start, end = day_window(day, tz)
+    live = {item.id: item for item in items}
+    known = dict(item_lookup or {})
+    known.update(live)
+
+    def room_of(item_id: str) -> tuple[str, str]:
+        item = known.get(item_id)
+        if item is None:
+            return "a removed room", "housekeeping"
+        return item.room, item.kind
+
+    change_lines: list[ChangeLine] = []
+    removals: list[RemovalLine] = []
+    for change in changes:
+        if not (start <= change.at < end):
+            continue
+        room, kind = room_of(change.item_id)
+        if change.field == "record":
+            if isinstance(change.value, dict) and change.value.get("deleted"):
+                # The tombstone carries the name: by the time this is read the room
+                # is no longer in the item list, so the stream is the only place it lives.
+                named = change.value.get("room")
+                removals.append(
+                    RemovalLine(
+                        room=str(named) if named else room,
+                        kind=str(change.value.get("kind") or kind),
+                        actor=change.actor,
+                        at=change.at,
+                    )
+                )
+            continue
+        # A tombstone's field writes are noise; the removal line says it once.
+        if change.item_id not in live:
+            continue
+        change_lines.append(
+            ChangeLine(
+                room=room,
+                kind=kind,
+                field=change.field,
+                value=describe(change.value),
+                actor=change.actor,
+                at=change.at,
+            )
+        )
+
+    open_conflicts: list[OpenConflict] = []
+    for conflict in conflicts:
+        if conflict.created_at >= end:
+            continue
+        room, kind = room_of(conflict.item_id)
+        if conflict.is_removal:
+            changed = conflict.theirs.get("changed", []) if isinstance(conflict.theirs, dict) else []
+            what = ", ".join(
+                f"{field_name(str(entry.get('field')))} changed by {entry.get('actor')}"
+                for entry in changed
+                if isinstance(entry, dict)
+            ) or "the room changed after that phone last synced"
+            open_conflicts.append(
+                OpenConflict(
+                    room=room,
+                    kind=kind,
+                    field="record",
+                    mine="remove the room",
+                    theirs=what,
+                    actor=conflict.actor,
+                    since=conflict.created_at,
+                )
+            )
+            continue
+        open_conflicts.append(
+            OpenConflict(
+                room=room,
+                kind=kind,
+                field=conflict.field,
+                mine=describe(conflict.mine),
+                theirs=describe(conflict.theirs),
+                actor=conflict.actor,
+                since=conflict.created_at,
+            )
+        )
+
+    overdue: list[OverdueRoom] = []
+    if now.time() >= checkout:
+        for item in live.values():
+            if item.kind != "housekeeping":
+                continue
+            if item.service_date > day.isoformat():
+                continue
+            if item.text("status") != "dirty":
+                continue
+            overdue.append(
+                OverdueRoom(
+                    room=item.room,
+                    kind=item.kind,
+                    status=item.text("status"),
+                    assignee=item.text("assignee") or "nobody",
+                )
+            )
+    overdue.sort(key=lambda room: room.room)
+
+    change_lines.sort(key=lambda line: (line.at, line.room))
+    return Report(
+        day=day.isoformat(),
+        generated_at=now,
+        changes=change_lines,
+        removals=removals,
+        conflicts=sorted(open_conflicts, key=lambda conflict: conflict.since),
+        overdue=overdue,
+    )

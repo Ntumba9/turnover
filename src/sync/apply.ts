@@ -228,8 +228,8 @@ interface MovedField {
  * itself instead of being taken.
  */
 async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
-    const found = await tx.query<{ deleted_at: Date | string | null }>(
-        'SELECT deleted_at FROM work_item WHERE id = $1 FOR UPDATE',
+    const found = await tx.query<{ deleted_at: Date | string | null; room: string; kind: ItemKind }>(
+        'SELECT deleted_at, room, kind FROM work_item WHERE id = $1 FOR UPDATE',
         [op.itemId],
     );
     const item = found.rows[0];
@@ -248,7 +248,7 @@ async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
     }
     if (moved.length > 0) return recordDeleteConflict(tx, op, who, moved);
 
-    return tombstone(tx, op.itemId, who, op.opId);
+    return tombstone(tx, op.itemId, who, op.opId, { room: item.room, kind: item.kind });
 }
 
 /**
@@ -256,12 +256,24 @@ async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
  * so every phone learns about it on its next pull, and the open decisions on that
  * room close with it.
  */
-async function tombstone(tx: Db, itemId: string, who: Who, opId: string): Promise<OpResult> {
+async function tombstone(
+    tx: Db,
+    itemId: string,
+    who: Who,
+    opId: string,
+    room: { room: string; kind: ItemKind },
+): Promise<OpResult> {
     await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1', [itemId]);
     const change = await tx.query<{ seq: string }>(
         `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
          VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5) RETURNING seq`,
-        [itemId, JSON.stringify({ deleted: true, at: new Date().toISOString() }), who.actor, who.deviceId, opId],
+        [
+            itemId,
+            JSON.stringify({ deleted: true, room: room.room, kind: room.kind, at: new Date().toISOString() }),
+            who.actor,
+            who.deviceId,
+            opId,
+        ],
     );
     await tx.query(
         `UPDATE conflict SET resolved_at = now(), resolution = 'theirs' WHERE item_id = $1 AND resolved_at IS NULL`,

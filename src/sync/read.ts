@@ -296,13 +296,27 @@ async function resolveDelete(
     }
 
     if (args.resolution === 'mine') {
+        const named = await tx.query<{ room: string; kind: ItemKind }>('SELECT room, kind FROM work_item WHERE id = $1', [
+            conflict.item_id,
+        ]);
         await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL', [
             conflict.item_id,
         ]);
         await tx.query(
             `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
              VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5)`,
-            [conflict.item_id, JSON.stringify({ deleted: true, at: new Date().toISOString() }), args.actor, args.deviceId, randomUUID()],
+            [
+                conflict.item_id,
+                JSON.stringify({
+                    deleted: true,
+                    room: named.rows[0]?.room ?? '',
+                    kind: named.rows[0]?.kind ?? '',
+                    at: new Date().toISOString(),
+                }),
+                args.actor,
+                args.deviceId,
+                randomUUID(),
+            ],
         );
         await tx.query(
             `UPDATE conflict SET resolved_at = now(), resolution = 'theirs' WHERE item_id = $1 AND resolved_at IS NULL AND id <> $2`,

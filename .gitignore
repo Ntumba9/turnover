@@ -8,3 +8,8 @@ dist/
 .vercel/
 api/lib/
 api/migrations/
+
+__pycache__/
+*.pyc
+report/out/
+report/config.json

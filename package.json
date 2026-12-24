@@ -1,28 +1,30 @@
 {
-  "name": "turnover",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "description": "Offline-first operations for small lodges. Local writes, per-field versions, conflicts a person resolves.",
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
-    "build:web": "tsc -p tsconfig.browser.json",
-    "migrate": "node --import tsx src/db/migrate.ts",
-    "dev": "npm run build:web && node --import tsx src/server.ts",
-    "demo": "npm run build:web && TURNOVER_DEMO=1 node --import tsx src/server.ts",
-    "test": "node --import tsx --test test/*.test.ts",
-    "build:server": "tsc -p tsconfig.api.json && rm -rf api/migrations && cp -r migrations api/migrations",
-    "build": "npm run build:web && npm run build:server"
-  },
-  "dependencies": {
-    "@electric-sql/pglite": "^0.2.17",
-    "@types/node": "^22.10.2",
-    "@types/pg": "^8.11.10",
-    "pg": "^8.13.1",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
-  }
+    "name": "turnover",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "Offline-first operations for small lodges. Local writes, per-field versions, conflicts a person resolves.",
+    "engines": {
+        "node": ">=20"
+    },
+    "scripts": {
+        "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit",
+        "build:web": "tsc -p tsconfig.browser.json",
+        "migrate": "node --import tsx src/db/migrate.ts",
+        "dev": "npm run build:web && node --import tsx src/server.ts",
+        "demo": "npm run build:web && TURNOVER_DEMO=1 node --import tsx src/server.ts",
+        "test": "node --import tsx --test test/*.test.ts",
+        "build:server": "tsc -p tsconfig.api.json && rm -rf api/migrations && cp -r migrations api/migrations",
+        "build": "npm run build:web && npm run build:server",
+        "report": "PYTHONPATH=report python3 -m turnover_report.cli --config report/config.json",
+        "report:test": "PYTHONPATH=report python3 -m unittest discover -s report/tests -t report"
+    },
+    "dependencies": {
+        "@electric-sql/pglite": "^0.2.17",
+        "@types/node": "^22.10.2",
+        "@types/pg": "^8.11.10",
+        "pg": "^8.13.1",
+        "tsx": "^4.19.2",
+        "typescript": "^5.7.2"
+    }
 }

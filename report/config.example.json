@@ -1,0 +1,16 @@
+{
+    "api": "https://turnover-alpha.vercel.app",
+    "timezone": "Africa/Johannesburg",
+    "checkout": "11:00",
+    "out": "report/out/shift.md",
+    "email": {
+        "enabled": false,
+        "host": "smtp.example.com",
+        "port": 587,
+        "starttls": true,
+        "from": "turnover@example.com",
+        "to": ["manager@example.com"],
+        "username_env": "TURNOVER_SMTP_USER",
+        "password_env": "TURNOVER_SMTP_PASSWORD"
+    }
+}

@@ -122,6 +122,39 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
 - **Rate limits and abuse.** There are none, and there is no login. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
+## The end-of-shift report (Python)
+
+The phones show a housekeeper what to do next. Nobody can see the shift as a whole from a phone, so `report/` is a scheduled job that reads the same API at the end of a shift and writes the handoff a manager needs: what changed today and who changed it, which conflicts are still unresolved, which rooms are still dirty after checkout, and which rooms were removed.
+
+It is built to run on its own, not to be watched:
+
+```bash
+cp report/config.example.json report/config.json   # set api, checkout time and the report path
+npm run report                                     # writes report/out/shift.md
+```
+
+- **Exit status is the contract.** `0` the report was written or there was nothing to say, `1` the report was written and something in it needs a person, `2` no report could be built because the config was wrong or the API did not answer.
+- **It stays quiet when there is nothing to say.** A shift with no changes, no open conflicts and no overdue rooms writes no file and prints one line.
+- **It never guesses.** If the API does not answer, it says so and exits `2` rather than writing a report from half the data.
+- **Sending is off until somebody turns it on.** `email.enabled` is `false` in the example config. With it off, `--send` prints that nothing was sent; with it on, the handoff goes out over SMTP with the subject the job's headline uses, and the credentials come from the environment variables the config names.
+
+### Running it on a schedule
+
+`report/deploy/` holds both routes:
+
+- `turnover-report.service` and `turnover-report.timer`: a systemd timer at 15:00 and 19:00, `Persistent=true` so a missed run catches up after a reboot.
+- `crontab.example`: the same two runs as a cron line, for a host without systemd.
+
+Both call `python3 -m turnover_report.cli --config /etc/turnover/report.json --quiet --send`. The unit treats exit status `1` as success: the job did its work, and the thing that needs a person is in the report.
+
+### What is tested
+
+```bash
+npm run report:test     # 15 tests, no dependencies beyond the standard library
+```
+
+`report/tests/test_report.py` pins the rules: only today's changes, a conflict needs a person, a removal conflict reads as a removal, a dirty room is overdue only after checkout, a maintenance ticket is never overdue, a tombstone becomes one removal line and its old writes are dropped. `report/tests/test_cli.py` runs the job against a fake API: a shift with changes writes the file and exits `0`, an open conflict exits `1`, a quiet shift writes nothing, an unreachable API exits `2` with no file, sending is off by default, and sending switched on sends exactly one message.
+
 ## Where the code is
 
 | Path | What |
@@ -133,6 +166,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 | `public/` | The page and its stylesheet. `public/js` is built from `src` by `npm run build:web` |
 | `migrations/` | Plain SQL |
 | `test/` | Everything above |
+| `report/` | The Python end-of-shift job: API client, the report rules, rendering, the CLI, its tests and the scheduler files |
 
 ## How it is deployed
 

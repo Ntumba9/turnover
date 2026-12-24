@@ -1,0 +1,118 @@
+"""The shapes the sync API returns, and the report built from them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+
+@dataclass(frozen=True)
+class FieldState:
+    value: object
+    rev: int
+    actor: str
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    kind: str
+    room: str
+    service_date: str
+    updated_at: datetime
+    fields: dict[str, FieldState]
+
+    def value(self, name: str) -> object:
+        state = self.fields.get(name)
+        return state.value if state else None
+
+    def text(self, name: str) -> str:
+        value = self.value(name)
+        return "" if value is None else str(value)
+
+
+@dataclass(frozen=True)
+class Change:
+    seq: int
+    item_id: str
+    field: str
+    value: object
+    rev: int
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Conflict:
+    id: str
+    item_id: str
+    field: str
+    mine: object
+    theirs: object
+    actor: str
+    created_at: datetime
+
+    @property
+    def is_removal(self) -> bool:
+        return self.field == "record"
+
+
+@dataclass(frozen=True)
+class ChangeLine:
+    room: str
+    kind: str
+    field: str
+    value: str
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class RemovalLine:
+    room: str
+    kind: str
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class OverdueRoom:
+    room: str
+    kind: str
+    status: str
+    assignee: str
+
+
+@dataclass(frozen=True)
+class OpenConflict:
+    room: str
+    kind: str
+    field: str
+    mine: str
+    theirs: str
+    actor: str
+    since: datetime
+
+    @property
+    def is_removal(self) -> bool:
+        return self.field == "record"
+
+
+@dataclass(frozen=True)
+class Report:
+    day: str
+    generated_at: datetime
+    changes: list[ChangeLine] = field(default_factory=list)
+    removals: list[RemovalLine] = field(default_factory=list)
+    conflicts: list[OpenConflict] = field(default_factory=list)
+    overdue: list[OverdueRoom] = field(default_factory=list)
+
+    @property
+    def needs_a_person(self) -> bool:
+        return bool(self.conflicts or self.overdue)
+
+    @property
+    def is_quiet(self) -> bool:
+        """Nothing happened and nothing is waiting."""
+        return not (self.changes or self.removals or self.conflicts or self.overdue)

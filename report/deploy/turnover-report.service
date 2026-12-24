@@ -1,0 +1,13 @@
+[Unit]
+Description=Turnover end-of-shift handoff
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=turnover
+WorkingDirectory=/opt/turnover
+Environment=PYTHONPATH=/opt/turnover/report
+ExecStart=/usr/bin/python3 -m turnover_report.cli --config /etc/turnover/report.json --quiet --send
+# 0 nothing to say, 1 a report that needs a person, 2 no report could be built.
+SuccessExitStatus=0 1

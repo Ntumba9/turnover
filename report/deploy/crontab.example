@@ -1,0 +1,4 @@
+# Two shifts a day, on the hour. The job writes the handoff and exits non-zero
+# when something in it needs a person, so cron mails that run to MAILTO.
+MAILTO=manager@example.com
+0 15,19 * * * cd /opt/turnover && PYTHONPATH=/opt/turnover/report /usr/bin/python3 -m turnover_report.cli --config /etc/turnover/report.json --quiet --send

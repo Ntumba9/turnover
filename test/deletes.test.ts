@@ -37,7 +37,9 @@ test('removing a room takes it out of the list and leaves one tombstone for the 
     const pulled = await pullChanges(db, 0);
     const tombstone = pulled.changes.filter((change) => change.field === 'record');
     assert.equal(tombstone.length, 1);
-    assert.deepEqual((tombstone[0]?.value as { deleted?: boolean }).deleted, true);
+    const value = tombstone[0]?.value as { deleted?: boolean; room?: string };
+    assert.deepEqual(value.deleted, true);
+    assert.equal(value.room, 'Room 4', 'the tombstone carries the name, so a report can still say which room went');
 
     await db.close();
 });
