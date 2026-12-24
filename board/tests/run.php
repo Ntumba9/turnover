@@ -1,0 +1,152 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * The board's tests, run with: php board/tests/run.php
+ *
+ * No framework and no dependencies, same as the board itself. Every failure is
+ * printed and the script exits non-zero, so a cron job or a CI step can hold it.
+ */
+
+require __DIR__ . '/../src/api.php';
+require __DIR__ . '/../src/render.php';
+
+$failures = 0;
+$checks = 0;
+
+function check(string $what, bool $passed, string $detail = ''): void
+{
+    global $failures, $checks;
+    $checks++;
+    if ($passed) {
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+    $failures++;
+    echo "  FAIL {$what}" . ($detail !== '' ? " ({$detail})" : '') . "\n";
+}
+
+function contains(string $haystack, string $needle): bool
+{
+    return str_contains($haystack, $needle);
+}
+
+$zone = new DateTimeZone('Africa/Johannesburg');
+$config = ['title' => 'KwaNomzi', 'refresh' => 60];
+
+function room(string $id, string $name, string $state, string $assignee = '', string $note = ''): array
+{
+    return [
+        'id' => $id,
+        'kind' => 'housekeeping',
+        'room' => $name,
+        'serviceDate' => '2026-12-24',
+        'updatedAt' => '2026-12-24T09:00:00.000Z',
+        'fields' => [
+            'status' => ['value' => $state, 'rev' => 2, 'actor' => 'Nomsa', 'updatedAt' => '2026-12-24T07:15:00.000Z'],
+            'assignee' => ['value' => $assignee === '' ? null : $assignee, 'rev' => 1, 'actor' => 'Nomsa', 'updatedAt' => '2026-12-24T06:00:00.000Z'],
+            'note' => ['value' => $note, 'rev' => 1, 'actor' => 'Nomsa', 'updatedAt' => '2026-12-24T06:00:00.000Z'],
+        ],
+    ];
+}
+
+$state = [
+    'fetched_at' => '2026-12-24T09:42:00+02:00',
+    'items' => [
+        room('a', 'Room 1', 'ready', 'Nomsa', 'Two guests, breakfast at 6.'),
+        room('b', 'Room 4', 'dirty', 'Thabo', 'Bathroom floor still wet.'),
+        room('c', 'Room 2', 'cleaning', '', ''),
+        room('d', 'Room 6', 'dirty', 'Lerato', 'Guest checked out early.'),
+    ],
+    'conflicts' => [
+        [
+            'id' => 'c1',
+            'itemId' => 'b',
+            'field' => 'note',
+            'mine' => 'Late checkout',
+            'theirs' => 'Bathroom floor still wet.',
+            'actor' => 'Thabo',
+            'createdAt' => '2026-12-24T07:20:00.000Z',
+        ],
+    ],
+];
+
+echo "the board\n";
+$page = board_page($state, $config, $zone, null, null);
+check('shows the lodge name from the config', contains($page, 'KwaNomzi'));
+check('says when it was updated', contains($page, 'Updated 09:42'));
+check('counts the rooms and the dirty ones', contains($page, '4 rooms. 2 dirty. 1 being cleaned. 1 needs a decision.'));
+check('names every room', contains($page, 'Room 1') && contains($page, 'Room 4') && contains($page, 'Room 6'));
+check('shows who has each room', contains($page, 'Thabo') && contains($page, 'nobody'));
+check('shows the note', contains($page, 'Bathroom floor still wet.'));
+check('puts the conflict above the rooms', strpos($page, 'Waiting on a decision') < strpos($page, 'class="rooms"'));
+check('says both values in the conflict', contains($page, 'Late checkout') && contains($page, 'the server holds'));
+check('reloads itself', contains($page, 'http-equiv="refresh"'));
+check('asks for the stylesheet it ships with', contains($page, 'styles.css'));
+
+echo "\norder and escaping\n";
+$dirtyFirst = strpos($page, 'Room 6') < strpos($page, 'Room 1');
+check('rooms that need work come first', $dirtyFirst);
+$hostile = room('x', '<script>alert(1)</script>', 'dirty', '<b>Nomsa</b>', '"><img src=x onerror=alert(1)>');
+$escaped = board_page(['fetched_at' => '2026-12-24T09:42:00+02:00', 'items' => [$hostile], 'conflicts' => []], $config, $zone, null, null);
+check('a room name from the API cannot inject a script', !contains($escaped, '<script>alert(1)</script>'));
+check('a note from the API cannot inject markup', !contains($escaped, 'onerror=alert(1)>'));
+check('the escaped name is still readable', contains($escaped, '&lt;script&gt;'));
+
+echo "\nremoval conflicts\n";
+$removal = [
+    'id' => 'c2',
+    'itemId' => 'gone',
+    'field' => 'record',
+    'mine' => ['delete' => true],
+    'theirs' => ['changed' => [['field' => 'note', 'actor' => 'Thabo']]],
+    'actor' => 'Nomsa',
+    'createdAt' => '2026-12-24T07:20:00.000Z',
+];
+$line = board_conflict_line($removal, [], $zone);
+check('a removal reads as a removal', contains($line, 'was removed by Nomsa'));
+check('and says what moved after it', contains($line, 'note by Thabo'));
+
+echo "\nwhen the server is down\n";
+$stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused');
+check('says the server is not answering', contains($stale, 'The server is not answering'));
+check('says how old the board is', contains($stale, 'as it stood at 08:15'));
+check('still shows the last good board', contains($stale, 'Room 4'));
+
+$dead = board_page(null, $config, $zone, null, 'connection refused');
+check('with no earlier board it says so plainly', contains($dead, 'no earlier board'));
+check('and shows no room names it does not have', !contains($dead, 'Room '));
+check('and promises nothing it cannot keep', contains($dead, 'Nothing on this page is a guess'));
+check('the page is still a whole page', contains($dead, '</html>'));
+
+echo "\ntalking to the API\n";
+$unreachable = false;
+try {
+    board_fetch('http://127.0.0.1:9', 1.0);
+} catch (BoardUnreachable $error) {
+    $unreachable = true;
+}
+check('a dead server raises BoardUnreachable rather than returning junk', $unreachable);
+
+$live = getenv('TURNOVER_BOARD_LIVE') ?: 'https://turnover-alpha.vercel.app';
+try {
+    $fetched = board_fetch($live, 10.0);
+    check('the deployed API answers with rooms', count($fetched['items']) > 0);
+    check('and with a conflicts list', is_array($fetched['conflicts']));
+} catch (BoardUnreachable $error) {
+    echo '  skip the live read: ' . $error->getMessage() . "\n";
+}
+
+echo "\ncache\n";
+$cacheFile = sys_get_temp_dir() . '/turnover-board-test-' . bin2hex(random_bytes(4)) . '/board.json';
+board_cache_write($cacheFile, $state);
+$read = board_cache_read($cacheFile);
+check('the last good board survives a write and a read', is_array($read) && count($read['items']) === 4);
+@unlink($cacheFile);
+@rmdir(dirname($cacheFile));
+check('a missing cache reads as nothing rather than an error', board_cache_read($cacheFile) === null);
+
+echo "\n{$checks} checks, {$failures} failed\n";
+exit($failures === 0 ? 0 : 1);

@@ -1,0 +1,10 @@
+<?php
+
+// Copy to config.php on the host. Nothing here is secret: the board only reads.
+return [
+    'api' => 'https://turnover-alpha.vercel.app',
+    'title' => 'KwaNomzi',
+    'refresh' => 60,
+    'timeout' => 5.0,
+    'timezone' => 'Africa/Johannesburg',
+];

@@ -130,6 +130,50 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
 - **Rate limits and abuse.** There are none, and there is no login. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
+## The back office board (PHP)
+
+The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else.
+
+![The back office board: the conflict waiting at the top, then every room grouped by state, dirty first](screenshots/board.png)
+
+### Running it
+
+```bash
+cd board
+cp config.php.example config.php   # api, title, refresh seconds, timezone
+php -S 0.0.0.0:8080                # any host with PHP 8: shared hosting, a Pi, a laptop
+```
+
+Point the web root at `board/` and that is the whole install. `TURNOVER_API` in the environment overrides the config for a quick check.
+
+### What it shows
+
+- **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it and when. A removal reads as a removal.
+- **Every room, grouped by state, worst first.** Dirty, then cleaning, ready, inspected, then the maintenance states. Each row is the room, who has it, the note, and who last moved it.
+- **A summary line** the person walking past can read: "6 rooms. 3 dirty. 1 being cleaned. 1 needs a decision."
+- **It refreshes itself** every 60 seconds with a meta refresh, so a screen left on shows the current board with no JavaScript and no tab left open.
+
+### When the API is down
+
+- It keeps the last board that was true in `board/cache/` and shows it with a banner saying when it was captured. A screen on the wall goes stale rather than blank.
+- With no cached board it answers 503 with a plain page: the server is not answering, nothing here is a guess, it will fill in by itself. It does not invent rooms or show zeros that look like real counts.
+- The reason is printed in small type at the bottom for whoever maintains the host.
+
+### What is tested
+
+```bash
+php board/tests/run.php
+```
+
+28 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+
+### What it cannot do
+
+- **It only reads.** No resolving a conflict, no moving a status, no editing a note. Those stay on the phones, which carry the version numbers a write needs.
+- **No login.** Anyone who can reach the URL sees the board. It belongs on a private network or behind the host's basic auth.
+- **One lodge per install.** There is no selector for several properties.
+- **The cache is per server.** Two web servers behind a load balancer would each keep their own last board.
+
 ## The end-of-shift report (Python)
 
 The phones show a housekeeper what to do next. Nobody can see the shift as a whole from a phone, so `report/` is a scheduled job that reads the same API at the end of a shift and writes the handoff a manager needs: what changed today and who changed it, which conflicts are still unresolved, which rooms are still dirty after checkout, and which rooms were removed.
@@ -175,6 +219,7 @@ npm run report:test     # 15 tests, no dependencies beyond the standard library
 | `migrations/` | Plain SQL |
 | `test/` | Everything above |
 | `report/` | The Python end-of-shift job: API client, the report rules, rendering, the CLI, its tests and the scheduler files |
+| `board/` | The PHP back office board: one entry file, the API client, the renderer, its stylesheet, its tests and the font it ships with |
 
 ## How it is deployed
 

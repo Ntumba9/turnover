@@ -1,0 +1,268 @@
+@font-face {
+    font-family: "Archivo";
+    src: url("fonts/archivo-latin.woff2") format("woff2");
+    font-weight: 400 600;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "Archivo";
+    src: url("fonts/archivo-latin-ext.woff2") format("woff2");
+    font-weight: 400 600;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113;
+}
+
+:root {
+    --paper: #f2f1ee;
+    --ink: #121110;
+    --second: #55524c;
+    --line: #d8d5cd;
+    --accent: #17583c;
+    --clay: #9c3a25;
+    --amber: #8a5a0f;
+    --slate: #3f5c78;
+    --plum: #64425a;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.4 "Archivo", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.board {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 40px 40px 64px;
+}
+
+.head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 18px;
+    border-bottom: 2px solid var(--ink);
+}
+
+.lodge {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--second);
+}
+
+.head h1 {
+    margin: 2px 0 0;
+    font-size: 40px;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+}
+
+.stamp {
+    margin: 0;
+    font-size: 16px;
+    color: var(--second);
+}
+
+.banner {
+    margin: 18px 0 0;
+    padding: 14px 18px;
+    border: 1px solid #e0c9a8;
+    border-radius: 10px;
+    background: #fbf3e4;
+    color: var(--amber);
+    font-size: 17px;
+    font-weight: 500;
+}
+
+.summary {
+    margin: 22px 0 0;
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+}
+
+.reason {
+    margin: 10px 0 0;
+    font-size: 14px;
+    color: var(--second);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.quiet {
+    margin: 18px 0 0;
+    font-size: 17px;
+    color: var(--second);
+    max-width: 52ch;
+}
+
+/* The one thing on the board that stops work. */
+
+.conflicts {
+    margin-top: 30px;
+    padding: 20px 22px 22px;
+    border: 1px solid #e0c9a8;
+    border-radius: 12px;
+    background: #fbf3e4;
+}
+
+.conflicts h2 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--amber);
+}
+
+.conflicts ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.conflicts li {
+    padding: 9px 0;
+    border-top: 1px solid #ecdfc9;
+    font-size: 18px;
+    line-height: 1.45;
+}
+
+.conflicts li:first-child {
+    border-top: 0;
+}
+
+/* Rooms by state, worst first. */
+
+.rooms {
+    margin-top: 34px;
+}
+
+.state {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 26px 0 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.state span {
+    font-weight: 400;
+    color: var(--second);
+}
+
+.state.s-dirty,
+.state.s-open {
+    color: var(--clay);
+}
+
+.state.s-cleaning,
+.state.s-in_progress {
+    color: var(--amber);
+}
+
+.state.s-ready,
+.state.s-done {
+    color: var(--accent);
+}
+
+.state.s-inspected {
+    color: var(--slate);
+}
+
+.state.s-blocked {
+    color: var(--plum);
+}
+
+.rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.room {
+    display: grid;
+    grid-template-columns: 150px 180px 1fr 150px;
+    gap: 4px 24px;
+    align-items: baseline;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.room .name {
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+}
+
+.room .who {
+    font-size: 17px;
+    color: var(--second);
+}
+
+.room .note {
+    font-size: 19px;
+    line-height: 1.35;
+}
+
+.room .when {
+    font-size: 15px;
+    color: var(--second);
+    text-align: right;
+}
+
+.foot {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+    color: var(--second);
+}
+
+@media (max-width: 900px) {
+    .board {
+        padding: 24px 20px 48px;
+    }
+
+    .head {
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .head h1 {
+        font-size: 32px;
+    }
+
+    .summary {
+        font-size: 20px;
+    }
+
+    .room {
+        grid-template-columns: 1fr auto;
+        gap: 2px 16px;
+    }
+
+    .room .note {
+        grid-column: 1 / -1;
+    }
+
+    .room .when {
+        text-align: left;
+        grid-column: 1 / -1;
+    }
+}

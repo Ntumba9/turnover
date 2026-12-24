@@ -13,3 +13,6 @@ __pycache__/
 *.pyc
 report/out/
 report/config.json
+board/cache/*
+!board/cache/.gitkeep
+board/config.php

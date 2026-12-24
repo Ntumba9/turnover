@@ -1,0 +1,283 @@
+<?php
+
+declare(strict_types=1);
+
+const BOARD_FIELD_NAMES = [
+    'status' => 'status',
+    'assignee' => 'assignee',
+    'note' => 'note',
+    'priority' => 'priority',
+    'record' => 'removal',
+];
+
+/** Inside each kind the states that need work come first. */
+const BOARD_STATE_ORDER = [
+    'dirty' => 0,
+    'cleaning' => 1,
+    'ready' => 2,
+    'inspected' => 3,
+    'open' => 4,
+    'in_progress' => 5,
+    'blocked' => 6,
+    'done' => 7,
+];
+
+const BOARD_STATE_LABELS = [
+    'dirty' => 'Dirty',
+    'cleaning' => 'Cleaning',
+    'ready' => 'Ready',
+    'inspected' => 'Inspected',
+    'open' => 'Open',
+    'in_progress' => 'In progress',
+    'blocked' => 'Blocked',
+    'done' => 'Done',
+];
+
+function e(?string $value): string
+{
+    return htmlspecialchars($value ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function board_field_label(string $field): string
+{
+    return BOARD_FIELD_NAMES[$field] ?? $field;
+}
+
+function board_state_label(string $state): string
+{
+    return BOARD_STATE_LABELS[$state] ?? $state;
+}
+
+function board_clock(string $iso, DateTimeZone $zone): string
+{
+    try {
+        return (new DateTimeImmutable($iso))->setTimezone($zone)->format('H:i');
+    } catch (Exception) {
+        return '';
+    }
+}
+
+function board_value(mixed $value): string
+{
+    if ($value === null) {
+        return 'nothing';
+    }
+    if (is_bool($value)) {
+        return $value ? 'yes' : 'no';
+    }
+    if (is_array($value)) {
+        return 'a list';
+    }
+    $text = (string) $value;
+
+    return $text === '' ? 'nothing' : $text;
+}
+
+/**
+ * What one conflict says, in the words a person at the desk would use. A field
+ * conflict names the field and both values; a removal names what moved after the
+ * phone last looked, because there is no field value to compare.
+ */
+function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone): string
+{
+    $room = $rooms[$conflict['itemId'] ?? ''] ?? null;
+    $name = is_array($room) ? (string) ($room['room'] ?? 'A room') : 'A room';
+    $actor = (string) ($conflict['actor'] ?? 'somebody');
+    $since = board_clock((string) ($conflict['createdAt'] ?? ''), $zone);
+    $field = (string) ($conflict['field'] ?? '');
+
+    if ($field === 'record') {
+        $changed = [];
+        $theirs = $conflict['theirs'] ?? [];
+        if (is_array($theirs) && isset($theirs['changed']) && is_array($theirs['changed'])) {
+            foreach ($theirs['changed'] as $entry) {
+                if (is_array($entry) && isset($entry['field'], $entry['actor'])) {
+                    $changed[] = board_field_label((string) $entry['field']) . ' by ' . (string) $entry['actor'];
+                }
+            }
+        }
+        $what = $changed === [] ? 'the room changed after that phone last synced' : implode(', ', $changed);
+
+        return sprintf('%s was removed by %s, but %s.', $name, $actor, $what);
+    }
+
+    return sprintf(
+        '%s, %s: %s wrote "%s" and the server holds "%s". Waiting since %s.',
+        $name,
+        board_field_label($field),
+        $actor,
+        board_value($conflict['mine'] ?? null),
+        board_value($conflict['theirs'] ?? null),
+        $since,
+    );
+}
+
+/**
+ * Rooms by state, worst first, each group sorted by room name.
+ *
+ * @return array{0: list<array{state: string, rooms: list<array>}>, 1: array<string, int>}
+ */
+function board_group_rooms(array $items): array
+{
+    $groups = [];
+    $counts = ['dirty' => 0, 'cleaning' => 0, 'ready' => 0, 'inspected' => 0, 'total' => 0];
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
+        $state = (string) ($fields['status']['value'] ?? '');
+        $groups[$state][] = [
+            'room' => (string) ($item['room'] ?? 'Room'),
+            'kind' => (string) ($item['kind'] ?? 'housekeeping'),
+            'state' => $state,
+            'assignee' => (string) ($fields['assignee']['value'] ?? ''),
+            'note' => (string) ($fields['note']['value'] ?? ''),
+            'actor' => (string) ($fields['status']['actor'] ?? ''),
+            'at' => (string) ($fields['status']['updatedAt'] ?? ''),
+        ];
+        $counts['total']++;
+        if (isset($counts[$state])) {
+            $counts[$state]++;
+        }
+    }
+
+    foreach ($groups as $state => $rooms) {
+        usort($rooms, static fn (array $left, array $right): int => strnatcmp($left['room'], $right['room']));
+        $groups[$state] = $rooms;
+    }
+    uksort(
+        $groups,
+        static fn (string $left, string $right): int => (BOARD_STATE_ORDER[$left] ?? 99) <=> (BOARD_STATE_ORDER[$right] ?? 99),
+    );
+
+    $result = [];
+    foreach ($groups as $state => $rooms) {
+        $result[] = ['state' => (string) $state, 'rooms' => $rooms];
+    }
+
+    return [$result, $counts];
+}
+
+function board_summary(array $counts, int $conflicts): string
+{
+    $parts = [sprintf('%d %s', $counts['total'], $counts['total'] === 1 ? 'room' : 'rooms')];
+    if ($counts['dirty'] > 0) {
+        $parts[] = sprintf('%d dirty', $counts['dirty']);
+    }
+    if ($counts['cleaning'] > 0) {
+        $parts[] = sprintf('%d being cleaned', $counts['cleaning']);
+    }
+    if ($conflicts > 0) {
+        $parts[] = sprintf('%d %s a decision', $conflicts, $conflicts === 1 ? 'needs' : 'need');
+    }
+
+    return implode('. ', $parts) . '.';
+}
+
+/**
+ * The whole page. Pure: the same state and config give the same HTML, which is
+ * what the tests hold it to.
+ */
+function board_page(?array $state, array $config, DateTimeZone $zone, ?string $staleAt, ?string $error): string
+{
+    $title = (string) ($config['title'] ?? '');
+    $refresh = (int) ($config['refresh'] ?? 60);
+    $rooms = [];
+    $conflicts = [];
+    $updated = '';
+
+    if (is_array($state)) {
+        foreach ($state['items'] as $item) {
+            if (is_array($item) && isset($item['id'])) {
+                $rooms[(string) $item['id']] = $item;
+            }
+        }
+        $conflicts = is_array($state['conflicts'] ?? null) ? $state['conflicts'] : [];
+        $updated = board_clock((string) ($state['fetched_at'] ?? ''), $zone);
+    }
+
+    [$groups, $counts] = board_group_rooms(array_values($rooms));
+
+    $html = [];
+    $html[] = '<!doctype html>';
+    $html[] = '<html lang="en">';
+    $html[] = '<head>';
+    $html[] = '<meta charset="utf-8">';
+    $html[] = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    if ($refresh > 0) {
+        $html[] = '<meta http-equiv="refresh" content="' . $refresh . '">';
+    }
+    $html[] = '<title>' . e($title !== '' ? $title . ' board' : 'Turnover board') . '</title>';
+    $html[] = '<link rel="stylesheet" href="styles.css">';
+    $html[] = '</head>';
+    $html[] = '<body>';
+    $html[] = '<main class="board">';
+
+    $html[] = '<header class="head">';
+    $html[] = '<div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>Turnover</h1></div>';
+    $html[] = '<p class="stamp">' . ($updated !== '' ? 'Updated ' . e($updated) : 'Not updated yet') . '</p>';
+    $html[] = '</header>';
+
+    if ($staleAt !== null) {
+        $when = board_clock($staleAt, $zone);
+        $html[] = '<p class="banner">The server is not answering. This is the board as it stood at ' . e($when) . '.</p>';
+    } elseif ($state === null) {
+        $html[] = '<p class="banner">The server is not answering and there is no earlier board to show.</p>';
+        $html[] = '<p class="quiet">Nothing on this page is a guess. It fills in by itself when the server answers again.</p>';
+        if (($error ?? '') !== '') {
+            $html[] = '<p class="reason">' . e($error) . '</p>';
+        }
+        $html[] = '</main>';
+        $html[] = '</body>';
+        $html[] = '</html>';
+
+        return implode("\n", $html);
+    }
+
+    $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
+
+    if ($conflicts !== []) {
+        $html[] = '<section class="conflicts">';
+        $html[] = '<h2>Waiting on a decision</h2>';
+        $html[] = '<ul>';
+        foreach ($conflicts as $conflict) {
+            if (!is_array($conflict)) {
+                continue;
+            }
+            $html[] = '<li>' . e(board_conflict_line($conflict, $rooms, $zone)) . '</li>';
+        }
+        $html[] = '</ul>';
+        $html[] = '</section>';
+    }
+
+    $html[] = '<section class="rooms">';
+    foreach ($groups as $group) {
+        $html[] = '<h2 class="state s-' . e($group['state']) . '">' . e(board_state_label($group['state'])) . '<span>' . count($group['rooms']) . '</span></h2>';
+        $html[] = '<ul class="rows">';
+        foreach ($group['rooms'] as $room) {
+            $note = $room['note'];
+            if (mb_strlen($note) > 150) {
+                $note = mb_substr($note, 0, 147) . '...';
+            }
+            $html[] = '<li class="room">';
+            $html[] = '<span class="name">' . e($room['room']) . '</span>';
+            $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
+            $html[] = '<span class="note">' . e($note) . '</span>';
+            $html[] = '<span class="when">' . e(trim($room['actor'] . ' ' . board_clock($room['at'], $zone))) . '</span>';
+            $html[] = '</li>';
+        }
+        $html[] = '</ul>';
+    }
+    if ($groups === []) {
+        $html[] = '<p class="quiet">No rooms on the board yet.</p>';
+    }
+    $html[] = '</section>';
+
+    $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too.</footer>';
+    $html[] = '</main>';
+    $html[] = '</body>';
+    $html[] = '</html>';
+
+    return implode("\n", $html);
+}
