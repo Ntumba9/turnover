@@ -25,7 +25,8 @@ export interface ItemView {
 export interface ServerConflict {
     id: string;
     itemId: string;
-    field: FieldKey;
+    /** A field, or 'record' when a delete is held against a change made after it. */
+    field: FieldKey | 'record';
     mine: unknown;
     theirs: unknown;
     baseRev: number;

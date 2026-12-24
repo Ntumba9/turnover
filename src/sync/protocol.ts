@@ -21,15 +21,30 @@ export interface SetOp {
     clientTs?: string;
 }
 
-export type Op = CreateOp | SetOp;
+export interface DeleteOp {
+    type: 'delete';
+    opId: string;
+    itemId: string;
+    /**
+     * The field versions the person was looking at when they removed the item.
+     * A field that has moved since means somebody changed the room while this
+     * phone was away, and the delete is held as a conflict rather than taken.
+     */
+    base: Partial<Record<FieldKey, number>>;
+    clientTs?: string;
+}
+
+export type Op = CreateOp | SetOp | DeleteOp;
 
 export type OpResult =
     | { opId: string; status: 'applied'; itemId: string; revs: Partial<Record<FieldKey, number>>; seq: number }
+    | { opId: string; status: 'deleted'; itemId: string; seq: number }
     | {
           opId: string;
           status: 'conflict';
           itemId: string;
-          field: FieldKey;
+          /** A field, or 'record' for a delete held against a change made after it. */
+          field: FieldKey | 'record';
           conflictId: string;
           yours: unknown;
           theirs: unknown;
@@ -49,7 +64,8 @@ export interface SyncRequest {
 export interface ChangeRow {
     seq: number;
     itemId: string;
-    field: FieldKey;
+    /** 'record' is the item itself: today, only its removal. */
+    field: FieldKey | 'record';
     value: unknown;
     rev: number;
     actor: string;

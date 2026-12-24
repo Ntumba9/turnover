@@ -1,5 +1,5 @@
 import type { FieldKey, ItemKind } from '../domain/fields.js';
-import type { ChangeRow, CreateOp, Op, OpResult, SetOp, SyncResponse } from '../sync/protocol.js';
+import type { ChangeRow, CreateOp, DeleteOp, Op, OpResult, SetOp, SyncResponse } from '../sync/protocol.js';
 
 export interface PendingOp {
     op: Op;
@@ -35,6 +35,7 @@ export interface SyncClient {
 
 export interface FlushReport {
     applied: OpResult[];
+    removed: OpResult[];
     conflicts: OpResult[];
     rejected: OpResult[];
     changes: ChangeRow[];
@@ -104,9 +105,18 @@ export class LocalStore {
         }
     }
 
+    /** The room is gone on the server; it goes here too. */
+    remove(id: string): void {
+        this.items.delete(id);
+    }
+
     /** Server truth wins, unless a queued operation is still on top of it. */
     mergeChanges(changes: ChangeRow[]): void {
         for (const change of changes) {
+            if (change.field === 'record') {
+                if ((change.value as { deleted?: boolean } | null)?.deleted === true) this.items.delete(change.itemId);
+                continue;
+            }
             const item = this.items.get(change.itemId);
             if (!item) continue;
             const current = item.fields[change.field];
@@ -190,12 +200,42 @@ export class Outbox {
     }
 
     /**
+     * Queues the removal of a room, carrying the versions this phone was looking
+     * at. A room that never reached the server is simply forgotten: there is
+     * nothing to tell the server about a room it has never heard of.
+     */
+    async remove(itemId: string): Promise<string | null> {
+        const pending = await this.store.all();
+        const mine = pending.filter((entry) => entry.op.itemId === itemId);
+        if (mine.some((entry) => entry.op.type === 'create')) {
+            for (const entry of mine) await this.store.remove(entry.op.opId);
+            this.local.remove(itemId);
+            return null;
+        }
+        const item = this.local.get(itemId);
+        const base: Partial<Record<FieldKey, number>> = {};
+        if (item) {
+            for (const field of Object.keys(item.fields) as FieldKey[]) base[field] = item.fields[field]?.rev ?? 0;
+        }
+        for (const entry of mine) await this.store.remove(entry.op.opId);
+        const op: DeleteOp = {
+            type: 'delete',
+            opId: crypto.randomUUID(),
+            itemId,
+            base,
+            clientTs: new Date().toISOString(),
+        };
+        await this.store.save({ op, attempts: 0 });
+        return op.opId;
+    }
+
+    /**
      * Sends everything queued in one batch. A transport error leaves the queue
      * intact, so the next flush sends the same operation ids.
      */
     async flush(cursor = 0): Promise<FlushReport> {
         const pending = await this.store.all();
-        const report: FlushReport = { applied: [], conflicts: [], rejected: [], changes: [], cursor };
+        const report: FlushReport = { applied: [], removed: [], conflicts: [], rejected: [], changes: [], cursor };
 
         if (pending.length === 0) return report;
 
@@ -217,6 +257,9 @@ export class Outbox {
                         this.local.confirm(result.itemId, field);
                     }
                 }
+            } else if (result.status === 'deleted') {
+                report.removed.push(result);
+                this.local.remove(result.itemId);
             } else if (result.status === 'conflict') report.conflicts.push(result);
             else report.rejected.push(result);
         }

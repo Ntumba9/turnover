@@ -10,7 +10,7 @@ import {
     type ItemKind,
 } from '../domain/fields.js';
 import { pullChanges } from './read.js';
-import type { CreateOp, Op, OpResult, SetOp, SyncRequest, SyncResponse } from './protocol.js';
+import type { CreateOp, DeleteOp, Op, OpResult, SetOp, SyncRequest, SyncResponse } from './protocol.js';
 
 interface Who {
     deviceId: string;
@@ -50,6 +50,14 @@ function shapeProblem(op: Op): string | null {
     if (op.type === 'set') {
         if (!isFieldKey(op.field)) return 'unknown field';
         if (!Number.isInteger(op.baseRev) || op.baseRev < 0) return 'baseRev must be a non-negative integer';
+        return null;
+    }
+    if (op.type === 'delete') {
+        if (!op.base || typeof op.base !== 'object' || Array.isArray(op.base)) return 'base must be an object of field versions';
+        for (const [field, rev] of Object.entries(op.base)) {
+            if (!isFieldKey(field)) return `unknown field ${field} in base`;
+            if (!Number.isInteger(rev) || (rev as number) < 0) return 'base versions must be non-negative integers';
+        }
         return null;
     }
     return 'unknown operation type';
@@ -93,7 +101,8 @@ async function applyOne(tx: Db, op: Op, who: Who): Promise<OpResult> {
         return row.result;
     }
 
-    const result = op.type === 'create' ? await applyCreate(tx, op, who) : await applySet(tx, op, who);
+    const result =
+        op.type === 'create' ? await applyCreate(tx, op, who) : op.type === 'set' ? await applySet(tx, op, who) : await applyDelete(tx, op, who);
     await tx.query('UPDATE operation SET outcome = $2, result = $3::jsonb WHERE op_id = $1', [
         op.opId,
         result.status,
@@ -137,9 +146,14 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
 }
 
 async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
-    const item = await tx.query<{ kind: ItemKind }>('SELECT kind FROM work_item WHERE id = $1', [op.itemId]);
+    const item = await tx.query<{ kind: ItemKind; deleted_at: Date | string | null }>(
+        'SELECT kind, deleted_at FROM work_item WHERE id = $1',
+        [op.itemId],
+    );
     const kind = item.rows[0]?.kind;
     if (!kind) return reject(op, 'unknown item');
+    // A phone that was away can write to a room that has since been removed.
+    if (item.rows[0]?.deleted_at) return reject(op, 'item was removed');
 
     const check = validateField(kind, op.field, op.value);
     if (!check.ok) return reject(op, check.reason);
@@ -199,6 +213,94 @@ async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
     );
     await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [op.itemId]);
     return { opId: op.opId, status: 'applied', itemId: op.itemId, revs: { [op.field]: rev }, seq: Number(change.rows[0]?.seq ?? 0) };
+}
+
+interface MovedField {
+    field: FieldKey;
+    rev: number;
+    actor: string;
+    at: string;
+}
+
+/**
+ * Removing a room. The phone sends the versions it was looking at, so a delete
+ * that would throw away somebody else's work is held as a conflict on the item
+ * itself instead of being taken.
+ */
+async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
+    const found = await tx.query<{ deleted_at: Date | string | null }>(
+        'SELECT deleted_at FROM work_item WHERE id = $1 FOR UPDATE',
+        [op.itemId],
+    );
+    const item = found.rows[0];
+    if (!item) return reject(op, 'unknown item');
+    if (item.deleted_at) return { opId: op.opId, status: 'deleted', itemId: op.itemId, seq: 0 };
+
+    const current = await tx.query<{ field: FieldKey; rev: number; actor: string; updated_at: Date | string }>(
+        'SELECT field, rev, actor, updated_at FROM work_item_field WHERE item_id = $1',
+        [op.itemId],
+    );
+    const moved: MovedField[] = [];
+    for (const row of current.rows) {
+        if (row.rev !== (op.base[row.field] ?? 0)) {
+            moved.push({ field: row.field, rev: row.rev, actor: row.actor, at: new Date(row.updated_at).toISOString() });
+        }
+    }
+    if (moved.length > 0) return recordDeleteConflict(tx, op, who, moved);
+
+    return tombstone(tx, op.itemId, who, op.opId);
+}
+
+/**
+ * The room is gone, but the row stays: the tombstone is a change like any other,
+ * so every phone learns about it on its next pull, and the open decisions on that
+ * room close with it.
+ */
+async function tombstone(tx: Db, itemId: string, who: Who, opId: string): Promise<OpResult> {
+    await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1', [itemId]);
+    const change = await tx.query<{ seq: string }>(
+        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
+         VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5) RETURNING seq`,
+        [itemId, JSON.stringify({ deleted: true, at: new Date().toISOString() }), who.actor, who.deviceId, opId],
+    );
+    await tx.query(
+        `UPDATE conflict SET resolved_at = now(), resolution = 'theirs' WHERE item_id = $1 AND resolved_at IS NULL`,
+        [itemId],
+    );
+    return { opId, status: 'deleted', itemId, seq: Number(change.rows[0]?.seq ?? 0) };
+}
+
+/**
+ * A delete held against changes made after the phone last looked. Both sides are
+ * kept: the removal on one side, and what moved on the other, so the card can say
+ * who changed what and when.
+ */
+async function recordDeleteConflict(tx: Db, op: DeleteOp, who: Who, moved: MovedField[]): Promise<OpResult> {
+    const theirs = { changed: moved, base: op.base };
+    const inserted = await tx.query<{ id: string }>(
+        `INSERT INTO conflict (item_id, field, op_id, device_id, actor, mine, theirs, base_rev, current_rev)
+         VALUES ($1, 'record', $2, $3, $4, $5::jsonb, $6::jsonb, 0, $7)
+         ON CONFLICT (item_id, field) WHERE resolved_at IS NULL
+         DO UPDATE SET op_id = excluded.op_id, device_id = excluded.device_id, actor = excluded.actor,
+                       mine = excluded.mine, theirs = excluded.theirs, base_rev = excluded.base_rev,
+                       current_rev = excluded.current_rev, created_at = now()
+         RETURNING id`,
+        [op.itemId, op.opId, who.deviceId, who.actor, JSON.stringify({ delete: true }), JSON.stringify(theirs), moved.length],
+    );
+    const conflictId = inserted.rows[0]?.id;
+    if (!conflictId) throw new Error('conflict insert returned no id');
+    return {
+        opId: op.opId,
+        status: 'conflict',
+        itemId: op.itemId,
+        field: 'record',
+        conflictId,
+        yours: { delete: true },
+        theirs,
+        theirsRev: 0,
+        theirsActor: moved[0]?.actor ?? '',
+        theirsAt: moved[0]?.at ?? new Date().toISOString(),
+    };
 }
 
 interface TheirSide {

@@ -37,6 +37,7 @@ phone A (no signal)      phone B (no signal)
 2. With signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same record.
+5. Removing a room is a change like any other. The row stays behind marked as gone, so a phone that was away learns about it on its next pull. A removal that would throw away a change made after that phone last looked is held as a decision on the room itself.
 
 ## The sync model, and why it is not a CRDT
 
@@ -47,6 +48,8 @@ phone A (no signal)      phone B (no signal)
 **Conflicts are data, not a dialog.** The losing value, the winning value, who wrote the winning value and when are stored. The field is marked and waits; nothing blocks a person mid shift.
 
 **Not a CRDT, on purpose.** A CRDT earns its keep on data that has a merge function: counters, sets, collaborative text. The fields here are choices a person made about a room, and merging them produces something nobody wrote. Merging two notes into one paragraph gives a sentence that says neither thing; last-writer-wins deletes one person's note without telling them. So a disagreement is held with both values and a person decides. The cost is a decision someone has to make. That is the honest cost, and it is the reason the conflict card exists.
+
+**Deletes are tombstones, not missing rows.** A row that disappeared would be indistinguishable from a row the phone has never seen, and a phone that was offline for a day would keep showing a room nobody works in any more. The removal travels on the same change stream as a field write, so every phone drops the room at the same cursor position.
 
 **Retries are safe.** The operation id is generated on the phone and is the primary key of the `operation` table. If a connection drops after the server commits but before the phone hears back, the retry finds the stored result and returns it unchanged.
 
@@ -81,6 +84,10 @@ The same build runs on Vercel as a single serverless function with a Neon Postgr
 
 Each tab is a separate phone: its own IndexedDB database, its own outbox, its own switch. The only thing they share is the server.
 
+The same phones remove rooms. Open one and use `Remove this room`. If the other phone changed the room after this one last synced, the removal comes back as a decision with what changed and who changed it.
+
+![A removal held against a change made after the phone last looked](docs/delete-conflict.png)
+
 The sync panel, below the rooms, is the receipt: every operation that left the phone with its id, and what the server did with it.
 
 ![The sync panel: operations sent and what the server did with them](docs/sync-panel.png)
@@ -88,7 +95,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 30 tests, 0 failures, about a minute
+npm test              # 39 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -100,6 +107,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/two-devices.test.ts` | The demo end to end: two local copies, both offline, the same field, one lands, the other becomes a conflict with both values, the winner and its time, then `mine` and `theirs` both converge |
 | `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
+| `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.
@@ -108,7 +116,8 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 - **Accounts and roles.** Who changed what is self-declared. The server takes the name the client sends. Real use needs a login and a role check.
 - **Photos.** Damage reports need them, and they need their own upload queue.
-- **Hard deletes**, and conflicts between two people deleting the same item. Clearing a field to null works and is tested; removing a row is not.
+- **Getting a room back.** A removal keeps the row, so the data is still there, but nothing in the app restores it and there is no undo.
+- **Removing one field's history.** Field changes accumulate; nothing prunes them.
 - **Background sync while the app is closed.** The phones sync while a tab is open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
 - **Rate limits and abuse.** There are none, and there is no login. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.

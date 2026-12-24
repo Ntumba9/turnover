@@ -36,6 +36,7 @@ const FIELD_LABEL: Record<string, string> = {
     assignee: 'Assigned to',
     note: 'Note',
     priority: 'Priority',
+    record: 'Removed',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -132,7 +133,7 @@ function describe(error: unknown): string {
     return 'something went wrong';
 }
 
-function fieldKey(itemId: string, field: FieldKey): string {
+function fieldKey(itemId: string, field: FieldKey | 'record'): string {
     return `${itemId}:${field}`;
 }
 
@@ -154,6 +155,7 @@ class App {
     private entries: LogEntry[] = [];
     private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
     private selected: string | null = null;
+    private confirmRemove: string | null = null;
     private readonly drafts = new Map<string, string>();
     private panelOpen = false;
     private lastSync: string | null = null;
@@ -227,6 +229,7 @@ class App {
             .sort();
         return JSON.stringify({
             selected: this.selected,
+            confirmRemove: this.confirmRemove,
             syncOn: this.syncOn,
             error: this.syncError,
             notice: this.notice,
@@ -248,10 +251,11 @@ class App {
         try {
             sent = (await this.outbox.pending()).map((entry) => entry.op);
             if (sent.length > 0) {
+                const names = new Map(this.local.list().map((item) => [item.id, item.room]));
                 const report = await this.outbox.flush(this.cursor);
                 this.cursor = report.cursor;
                 await this.db.put('meta', this.cursor, 'cursor');
-                await this.recordFlush(report, sent);
+                await this.recordFlush(report, sent, names);
             }
             await this.pull();
             this.syncError = null;
@@ -280,17 +284,30 @@ class App {
      * both sides. The version moves with it, so the next write compares against
      * what the server actually holds.
      */
-    private async recordFlush(report: FlushReport, sent: Op[]): Promise<void> {
+    private async recordFlush(report: FlushReport, sent: Op[], names: Map<string, string>): Promise<void> {
         for (const change of report.changes) this.remember(change);
-        const results = new Map([...report.applied, ...report.conflicts, ...report.rejected].map((result) => [result.opId, result]));
+        const results = new Map(
+            [...report.applied, ...report.removed, ...report.conflicts, ...report.rejected].map((result) => [result.opId, result]),
+        );
         for (const op of sent) {
             const result = results.get(op.opId);
             if (!result) continue;
-            const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
-            const field = op.type === 'create' ? 'new item' : op.field;
-            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : text(op.value);
+            const room = op.type === 'create' ? op.room : names.get(op.itemId) ?? 'Room';
+            const field = op.type === 'create' ? 'new item' : op.type === 'delete' ? 'record' : op.field;
+            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : op.type === 'delete' ? 'removed' : text(op.value);
             const at = new Date().toISOString();
-            if (result.status === 'applied') {
+            if (result.status === 'deleted') {
+                if (this.selected === result.itemId) this.selected = null;
+                await this.log.append({
+                    at,
+                    kind: 'applied',
+                    room,
+                    field,
+                    value,
+                    opId: op.opId,
+                    detail: 'removed on the server; every phone drops it on its next pull',
+                });
+            } else if (result.status === 'applied') {
                 const revs = Object.values(result.revs);
                 await this.log.append({
                     at,
@@ -302,8 +319,8 @@ class App {
                     detail: `applied as version ${revs.length === 1 ? revs[0] : revs.join(', ')}`,
                 });
             } else if (result.status === 'conflict') {
-                const item = this.local.get(result.itemId);
-                if (item) {
+                const item = result.field === 'record' ? undefined : this.local.get(result.itemId);
+                if (item && result.field !== 'record') {
                     const fields: Partial<Record<FieldKey, LocalField>> = { ...item.fields };
                     fields[result.field] = { value: result.theirs, rev: result.theirsRev, pending: false };
                     this.local.put({ ...item, fields });
@@ -315,7 +332,10 @@ class App {
                     field: result.field,
                     value: text(result.yours),
                     opId: op.opId,
-                    detail: `held as a conflict: the server has ${text(result.theirs)} from ${result.theirsActor}`,
+                    detail:
+                        result.field === 'record'
+                            ? 'held as a conflict: the room changed after this phone last looked'
+                            : `held as a conflict: the server has ${text(result.theirs)} from ${result.theirsActor}`,
                 });
             } else {
                 await this.log.append({ at, kind: 'rejected', room, field, value, opId: op.opId, detail: result.reason });
@@ -331,6 +351,7 @@ class App {
         if (missing) await this.fetchItems();
         this.local.mergeChanges(pulled.changes);
         for (const change of pulled.changes) this.remember(change);
+        if (this.selected && !this.local.get(this.selected)) this.selected = null;
         if (pulled.cursor !== this.cursor) {
             this.cursor = pulled.cursor;
             await this.db.put('meta', this.cursor, 'cursor');
@@ -412,6 +433,33 @@ class App {
         await this.write(item.id, 'status', to);
     }
 
+    /**
+     * Removing a room. It leaves this phone only when the server says so, so the
+     * card keeps showing it, marked as waiting, until the server confirms.
+     */
+    private async removeItem(item: LocalItem): Promise<void> {
+        this.confirmRemove = null;
+        const opId = await this.outbox.remove(item.id);
+        if (opId) {
+            await this.log.append({
+                at: new Date().toISOString(),
+                kind: 'queued',
+                room: item.room,
+                field: 'record',
+                value: 'removed',
+                opId,
+                detail: 'removal written on this phone, waiting for a connection',
+            });
+            this.notice = 'Removal queued. The room goes once the server has it.';
+        } else {
+            this.selected = null;
+            this.notice = 'That room never reached the server, so it is gone.';
+        }
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+    }
+
     private async saveNote(item: LocalItem): Promise<void> {
         const draft = this.drafts.get(item.id) ?? String(item.fields.note?.value ?? '');
         const current = String(item.fields.note?.value ?? '');
@@ -459,6 +507,7 @@ class App {
     }
 
     private async resolve(conflict: ServerConflict, resolution: 'mine' | 'theirs'): Promise<void> {
+        const removal = conflict.field === 'record';
         try {
             await this.api.resolve(conflict.id, resolution, this.device.actor, this.device.id);
             await this.log.append({
@@ -466,10 +515,22 @@ class App {
                 kind: 'resolved',
                 room: this.local.get(conflict.itemId)?.room ?? 'Room',
                 field: conflict.field,
-                value: resolution === 'mine' ? text(conflict.mine) : text(conflict.theirs),
-                detail: resolution === 'mine' ? 'kept my value' : 'took the other value',
+                value: removal ? (resolution === 'mine' ? 'removed' : 'kept') : resolution === 'mine' ? text(conflict.mine) : text(conflict.theirs),
+                detail: removal
+                    ? resolution === 'mine'
+                        ? 'removed the room anyway'
+                        : 'kept the room'
+                    : resolution === 'mine'
+                      ? 'kept my value'
+                      : 'took the other value',
             });
-            this.notice = resolution === 'mine' ? 'Your value was written.' : 'The other value stands.';
+            this.notice = removal
+                ? resolution === 'mine'
+                    ? 'The room was removed.'
+                    : 'The room stays.'
+                : resolution === 'mine'
+                  ? 'Your value was written.'
+                  : 'The other value stands.';
             await this.pull();
         } catch (error) {
             if (error instanceof ApiError && error.status === 409) {
@@ -722,6 +783,44 @@ class App {
             );
         }
 
+        section.append(
+            el('h3', { class: 'label' }, 'Remove'),
+            this.confirmRemove === item.id
+                ? el(
+                      'div',
+                      { class: 'actions' },
+                      el('button', { class: 'btn danger', onclick: () => void this.removeItem(item) }, 'Yes, remove it'),
+                      el(
+                          'button',
+                          {
+                              class: 'btn secondary',
+                              onclick: () => {
+                                  this.confirmRemove = null;
+                                  this.render();
+                              },
+                          },
+                          'Keep it',
+                      ),
+                  )
+                : el(
+                      'button',
+                      {
+                          class: 'btn ghost',
+                          'data-focus': 'remove',
+                          onclick: () => {
+                              this.confirmRemove = item.id;
+                              this.render();
+                          },
+                      },
+                      'Remove this room',
+                  ),
+            el(
+                'p',
+                { class: 'fine' },
+                'It goes from both phones. If someone changed the room after this phone last synced, the decision comes back to you.',
+            ),
+        );
+
         return section;
     }
 
@@ -738,6 +837,7 @@ class App {
 
     private conflictCard(conflict: ServerConflict): HTMLElement {
         const item = this.local.get(conflict.itemId);
+        if (conflict.field === 'record') return this.deleteConflictCard(conflict, item);
         const winner = this.history.get(fieldKey(conflict.itemId, conflict.field));
         const known = winner && winner.rev === conflict.currentRev;
         const theirsWho = known ? winner.actor : 'someone else';
@@ -781,6 +881,54 @@ class App {
         );
     }
 
+    /**
+     * A removal that would have thrown away somebody else's change. The card says
+     * what moved and who moved it, and the room stays until a person decides.
+     */
+    private deleteConflictCard(conflict: ServerConflict, item: LocalItem | undefined): HTMLElement {
+        const changed = (conflict.theirs as { changed?: { field: FieldKey; actor: string; at: string }[] } | null)?.changed ?? [];
+        const what = changed.length
+            ? changed.map((entry) => `${FIELD_LABEL[entry.field] ?? entry.field} changed by ${entry.actor} at ${clock(entry.at)}`).join(', ')
+            : 'the room changed after this phone last looked';
+        return el(
+            'article',
+            { class: 'conflict-card' },
+            el(
+                'button',
+                {
+                    class: 'conflict-title',
+                    onclick: () => {
+                        if (item) this.select(item.id);
+                    },
+                },
+                `${item?.room ?? 'Room'} · Removed`,
+            ),
+            el(
+                'div',
+                { class: 'sides' },
+                el(
+                    'div',
+                    { class: 'side mine' },
+                    el('span', { class: 'side-label' }, `Yours (${conflict.actor})`),
+                    el('p', {}, 'Remove the room'),
+                ),
+                el(
+                    'div',
+                    { class: 'side theirs' },
+                    el('span', { class: 'side-label' }, 'Since you last synced'),
+                    el('p', {}, what),
+                ),
+            ),
+            el('p', { class: 'fine' }, `${item?.room ?? 'The room'} is still here until someone decides.`),
+            el(
+                'div',
+                { class: 'actions' },
+                el('button', { class: 'btn primary', onclick: () => void this.resolve(conflict, 'mine') }, 'Remove it'),
+                el('button', { class: 'btn secondary', onclick: () => void this.resolve(conflict, 'theirs') }, 'Keep the room'),
+            ),
+        );
+    }
+
     private panel(): HTMLElement {
         const sent = this.entries.filter((entry) => entry.kind !== 'queued').slice().reverse();
         const opsSent = this.entries.filter((entry) => entry.opId && entry.kind !== 'queued').length;
@@ -803,8 +951,8 @@ class App {
         for (const entry of this.queued) {
             const op = entry.op;
             const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
-            const field = op.type === 'create' ? 'new item' : op.field;
-            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : text(op.value);
+            const field = op.type === 'create' ? 'new item' : op.type === 'delete' ? 'record' : op.field;
+            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : op.type === 'delete' ? 'removed' : text(op.value);
             const written = waitingFor.get(op.opId)?.at;
             section.append(
                 el(

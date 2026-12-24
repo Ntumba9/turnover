@@ -367,6 +367,20 @@ body {
     background: #f6f3ec;
 }
 
+.btn.danger {
+    background: var(--danger, #9b2c2c);
+    border-color: var(--danger, #9b2c2c);
+    color: #fff;
+}
+
+.btn.ghost {
+    background: transparent;
+    color: var(--muted, #6b6459);
+    border-color: transparent;
+    padding-left: 0;
+    font-weight: 500;
+}
+
 .btn.small {
     margin-top: 10px;
     padding: 7px 12px;

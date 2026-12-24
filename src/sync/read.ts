@@ -104,19 +104,22 @@ const ITEM_SELECT = `
     LEFT JOIN work_item_field f ON f.item_id = i.id`;
 
 export async function listItems(db: Db): Promise<ItemView[]> {
-    const rows = await db.query<ItemRow>(`${ITEM_SELECT} ORDER BY i.service_date, i.room, i.kind`);
+    const rows = await db.query<ItemRow>(
+        `${ITEM_SELECT} WHERE i.deleted_at IS NULL ORDER BY i.service_date, i.room, i.kind`,
+    );
     return assemble(rows.rows);
 }
 
 export async function getItem(db: Db, id: string): Promise<ItemView | null> {
-    const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE i.id = $1`, [id]);
+    const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE i.id = $1 AND i.deleted_at IS NULL`, [id]);
     return assemble(rows.rows)[0] ?? null;
 }
 
 export interface ConflictView {
     id: string;
     itemId: string;
-    field: FieldKey;
+    /** A field, or 'record' when a delete is held against a change made after it. */
+    field: FieldKey | 'record';
     mine: unknown;
     theirs: unknown;
     baseRev: number;
@@ -131,7 +134,7 @@ export interface ConflictView {
 interface ConflictRow {
     id: string;
     item_id: string;
-    field: FieldKey;
+    field: FieldKey | 'record';
     mine: unknown;
     theirs: unknown;
     base_rev: number;
@@ -197,6 +200,10 @@ export async function resolveConflict(
         if (!conflict) return { status: 'not_found' };
         if (conflict.resolved_at) return { status: 'resolved', conflict: toConflict(conflict) };
 
+        if (conflict.field === 'record') {
+            return resolveDelete(tx, conflict, args);
+        }
+
         if (args.resolution === 'mine') {
             const current = await tx.query<{ rev: number; value: unknown }>(
                 `SELECT rev, value FROM work_item_field WHERE item_id = $1 AND field = $2 FOR UPDATE`,
@@ -250,4 +257,65 @@ export async function resolveConflict(
         if (!row) throw new Error('conflict disappeared while resolving');
         return { status: 'resolved', conflict: toConflict(row) };
     });
+}
+
+interface DeleteSide {
+    changed?: { field: FieldKey; rev: number }[];
+    base?: Record<string, number>;
+}
+
+/**
+ * A delete held against changes made after the phone last looked. Taking the
+ * delete closes every decision on the room and writes the tombstone; keeping the
+ * room just closes the conflict. Either way the field versions must still be the
+ * ones the card showed, otherwise the decision is refused and the card is
+ * refreshed: a person should decide against what is there now.
+ */
+async function resolveDelete(
+    tx: Db,
+    conflict: ConflictRow,
+    args: { conflictId: string; resolution: 'mine' | 'theirs'; actor: string; deviceId: string },
+): Promise<ResolveOutcome> {
+    const theirs = (conflict.theirs ?? {}) as DeleteSide;
+    const base = theirs.base ?? {};
+    const current = await tx.query<{ field: FieldKey; rev: number; actor: string; updated_at: Date | string }>(
+        'SELECT field, rev, actor, updated_at FROM work_item_field WHERE item_id = $1 FOR UPDATE',
+        [conflict.item_id],
+    );
+    const movedNow = current.rows
+        .filter((row) => row.rev !== (base[row.field] ?? 0))
+        .map((row) => ({ field: row.field, rev: row.rev }));
+    const signature = (list: { field: FieldKey; rev: number }[]) =>
+        JSON.stringify([...list].sort((left, right) => left.field.localeCompare(right.field)).map((entry) => [entry.field, entry.rev]));
+    if (signature(movedNow) !== signature(theirs.changed ?? [])) {
+        await tx.query(
+            `UPDATE conflict SET theirs = $2::jsonb, created_at = now() WHERE id = $1 AND resolved_at IS NULL`,
+            [args.conflictId, JSON.stringify({ changed: movedNow, base })],
+        );
+        return { status: 'moved', currentRev: movedNow.length };
+    }
+
+    if (args.resolution === 'mine') {
+        await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL', [
+            conflict.item_id,
+        ]);
+        await tx.query(
+            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
+             VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5)`,
+            [conflict.item_id, JSON.stringify({ deleted: true, at: new Date().toISOString() }), args.actor, args.deviceId, randomUUID()],
+        );
+        await tx.query(
+            `UPDATE conflict SET resolved_at = now(), resolution = 'theirs' WHERE item_id = $1 AND resolved_at IS NULL AND id <> $2`,
+            [conflict.item_id, args.conflictId],
+        );
+    }
+
+    const closed = await tx.query<ConflictRow>(
+        `UPDATE conflict SET resolved_at = now(), resolution = $2 WHERE id = $1
+         RETURNING id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution`,
+        [args.conflictId, args.resolution],
+    );
+    const row = closed.rows[0];
+    if (!row) throw new Error('conflict disappeared while resolving');
+    return { status: 'resolved', conflict: toConflict(row) };
 }
