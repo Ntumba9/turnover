@@ -137,6 +137,12 @@ function fieldKey(itemId: string, field: FieldKey | 'record'): string {
     return `${itemId}:${field}`;
 }
 
+function readDate(iso: string): string {
+    const parsed = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+}
+
 function roomOrder(item: LocalItem): string {
     const number = Number(/(\d+)/.exec(item.room)?.[1] ?? 0);
     return `${String(number).padStart(3, '0')}-${item.kind}`;
@@ -450,10 +456,10 @@ class App {
                 opId,
                 detail: 'removal written on this phone, waiting for a connection',
             });
-            this.notice = 'Removal queued. The room goes once the server has it.';
+            this.notice = 'Removal queued. The room goes when this phone is back online.';
         } else {
             this.selected = null;
-            this.notice = 'That room never reached the server, so it is gone.';
+            this.notice = 'That room never left this phone, so it is gone.';
         }
         await this.refresh();
         this.render();
@@ -464,7 +470,7 @@ class App {
         const draft = this.drafts.get(item.id) ?? String(item.fields.note?.value ?? '');
         const current = String(item.fields.note?.value ?? '');
         if (draft === current) {
-            this.notice = 'The note has not changed.';
+            this.notice = 'Nothing to save.';
             this.render();
             return;
         }
@@ -529,8 +535,8 @@ class App {
                     ? 'The room was removed.'
                     : 'The room stays.'
                 : resolution === 'mine'
-                  ? 'Your value was written.'
-                  : 'The other value stands.';
+                  ? 'Your value is saved.'
+                  : 'Their value stays.';
             await this.pull();
         } catch (error) {
             if (error instanceof ApiError && error.status === 409) {
@@ -587,7 +593,7 @@ class App {
                 'div',
                 { class: 'brand' },
                 el('span', { class: 'name' }, 'Turnover'),
-                el('span', { class: 'who' }, `${this.device.title} · ${this.device.actor}`),
+                el('span', { class: 'who' }, `${this.device.title} phone`),
             ),
             el(
                 'button',
@@ -606,10 +612,11 @@ class App {
     private syncbar(): HTMLElement {
         const waiting = this.queued.length;
         let line: string;
-        if (!this.syncOn) line = `This phone is offline. ${waiting} write${waiting === 1 ? '' : 's'} waiting.`;
-        else if (this.syncError) line = `Not reaching the server. ${waiting} waiting.`;
-        else if (this.lastSync) line = `Synced at ${clock(this.lastSync)} · ${waiting} waiting`;
-        else line = 'Not synced yet';
+        const pending = `${waiting} change${waiting === 1 ? '' : 's'} waiting`;
+        if (!this.syncOn) line = waiting === 0 ? 'Offline. Nothing waiting.' : `Offline. ${pending}.`;
+        else if (this.syncError) line = waiting === 0 ? "Can't reach the server." : `Can't reach the server. ${pending}.`;
+        else if (this.lastSync) line = waiting === 0 ? `Synced at ${clock(this.lastSync)}.` : `Synced at ${clock(this.lastSync)}. ${pending}.`;
+        else line = 'Not synced yet.';
         return el(
             'div',
             { class: `syncbar ${this.syncOn ? '' : 'off'} ${this.syncError ? 'bad' : ''}` },
@@ -620,7 +627,11 @@ class App {
 
     private list(): HTMLElement {
         const items = this.local.list().sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
-        const section = el('section', { class: 'rooms' }, el('h2', { class: 'section-title' }, `Rooms today (${items.length})`));
+        const section = el(
+            'section',
+            { class: 'rooms' },
+            el('h2', { class: 'section-title' }, 'Rooms today', el('span', { class: 'count' }, String(items.length))),
+        );
         if (items.length === 0) {
             section.append(el('p', { class: 'empty' }, this.syncOn ? 'No rooms yet. Waiting for the first sync.' : 'No rooms on this phone yet. Turn sync on to pull them.'));
             return section;
@@ -652,7 +663,7 @@ class App {
                 el('h3', {}, item.room),
                 el('span', { class: `pill s-${status}` }, STATUS_LABEL[status] ?? status),
             ),
-            el('p', { class: 'meta' }, `${item.kind === 'maintenance' ? 'Maintenance' : 'Housekeeping'} · ${assignee}`),
+            el('p', { class: 'meta' }, `${assignee}, ${item.kind === 'maintenance' ? 'maintenance' : 'housekeeping'}`),
             note ? el('p', { class: 'note' }, note) : null,
             el(
                 'div',
@@ -697,7 +708,7 @@ class App {
             el(
                 'p',
                 { class: 'meta' },
-                `${item.kind === 'maintenance' ? 'Maintenance' : 'Housekeeping'} · service ${item.serviceDate}`,
+                `${item.kind === 'maintenance' ? 'Maintenance' : 'Housekeeping'} for ${readDate(item.serviceDate)}`,
             ),
             statusState ? el('p', { class: 'meta small' }, `Last status change: ${statusState.actor} at ${clock(statusState.at)}`) : null,
         );
@@ -828,8 +839,13 @@ class App {
         const section = el(
             'section',
             { class: 'conflicts' },
-            el('h2', { class: 'section-title' }, `Needs a decision (${this.conflicts.length})`),
-            el('p', { class: 'lede small' }, 'Two people changed the same field from the same version. Nothing was overwritten.'),
+            el(
+                'h2',
+                { class: 'section-title' },
+                'Needs a decision',
+                el('span', { class: 'count' }, String(this.conflicts.length)),
+            ),
+            el('p', { class: 'lede small' }, 'Two people changed the same thing from the same version. Nothing was lost.'),
         );
         for (const conflict of this.conflicts) section.append(this.conflictCard(conflict));
         return section;
@@ -853,7 +869,7 @@ class App {
                         if (item) this.select(item.id);
                     },
                 },
-                `${item?.room ?? 'Room'} · ${FIELD_LABEL[conflict.field] ?? conflict.field}`,
+                `${item?.room ?? 'Room'}, ${(FIELD_LABEL[conflict.field] ?? conflict.field).toLowerCase()}`,
             ),
             el(
                 'div',
@@ -901,7 +917,7 @@ class App {
                         if (item) this.select(item.id);
                     },
                 },
-                `${item?.room ?? 'Room'} · Removed`,
+                `${item?.room ?? 'Room'} was removed`,
             ),
             el(
                 'div',
@@ -940,7 +956,7 @@ class App {
                 'button',
                 { class: 'panel-head', 'data-focus': 'panel-toggle', onclick: () => { this.panelOpen = !this.panelOpen; this.render(); } },
                 el('span', { class: 'panel-title' }, 'Sync panel'),
-                el('span', { class: 'panel-count' }, `${this.queued.length} queued · ${opsSent} sent`),
+                el('span', { class: 'panel-count' }, this.queued.length === 0 ? `${opsSent} sent` : `${this.queued.length} queued, ${opsSent} sent`),
                 el('span', { class: 'chev' }, this.panelOpen ? 'Hide' : 'Show'),
             ),
         );
@@ -959,7 +975,7 @@ class App {
                     'div',
                     { class: 'queue-row' },
                     el('span', { class: 'op' }, shortId(op.opId)),
-                    el('span', { class: 'what' }, `${room} · ${FIELD_LABEL[field] ?? field}: ${value}`),
+                    el('span', { class: 'what' }, `${room}, ${(FIELD_LABEL[field] ?? field).toLowerCase()}: ${value}`),
                     el('span', { class: 'when' }, written ? clock(written) : ''),
                 ),
             );
@@ -978,7 +994,7 @@ class App {
                     { class: 'what' },
                     entry.kind === 'pulled' || entry.kind === 'error'
                         ? entry.detail
-                        : `${entry.room} · ${FIELD_LABEL[entry.field] ?? entry.field}: ${entry.value}`,
+                        : `${entry.room}, ${(FIELD_LABEL[entry.field] ?? entry.field).toLowerCase()}: ${entry.value}`,
                 ),
                 entry.kind === 'pulled' || entry.kind === 'error'
                     ? null
@@ -1026,7 +1042,7 @@ class Launcher {
                 'div',
                 { class: 'launcher' },
                 el('h1', {}, 'Turnover'),
-                el('p', { class: 'lede' }, 'Offline-first housekeeping and maintenance for a small lodge. Two tabs, two phones, one server.'),
+                el('p', { class: 'lede' }, 'Housekeeping and maintenance for a small lodge, built for the corridor where the signal stops.'),
                 el(
                     'ol',
                     { class: 'steps' },
