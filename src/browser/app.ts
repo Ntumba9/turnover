@@ -747,7 +747,7 @@ class App {
             el(
                 'div',
                 { class: 'actions' },
-                el('button', { class: 'btn primary', onclick: () => void this.saveNote(item) }, 'Save note'),
+                el('button', { class: 'btn secondary', onclick: () => void this.saveNote(item) }, 'Save note'),
             ),
         );
 
