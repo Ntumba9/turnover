@@ -1,7 +1,7 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
-import { Api, ApiError, type ItemView, type ServerConflict } from './api.js';
+import { Api, ApiError, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
 import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, type LogEntry } from './idb.js';
 import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
@@ -169,6 +169,7 @@ class App {
     private readonly drafts = new Map<string, string>();
     private readonly draftPhotos = new Map<string, PendingPhoto>();
     private readonly photoUrls = new Map<string, string>();
+    private readonly histories = new Map<string, HistoryEntry[]>();
     private panelOpen = false;
     private lastSync: string | null = null;
     private syncError: string | null = null;
@@ -492,6 +493,39 @@ class App {
         this.selected = itemId;
         this.notice = null;
         this.render();
+        if (itemId !== null) void this.loadHistory(itemId);
+    }
+
+    /** The change stream is the record of who changed what, so it is read back rather than rebuilt. */
+    private async loadHistory(itemId: string): Promise<void> {
+        try {
+            const entries = await this.api.history(itemId);
+            this.histories.set(itemId, entries);
+        } catch {
+            // A phone with no signal still shows the room; the history can wait for the next visit.
+            return;
+        }
+        if (this.selected === itemId) this.render();
+    }
+
+    private historyLine(entry: HistoryEntry): string {
+        const value = entry.value;
+        switch (entry.field) {
+            case 'status':
+                return `moved the status to ${STATUS_LABEL[String(value)] ?? String(value)}`;
+            case 'assignee':
+                return value ? `assigned it to ${String(value)}` : 'cleared the assignee';
+            case 'note':
+                return value ? 'wrote a note' : 'cleared the note';
+            case 'priority':
+                return `set the priority to ${String(value)}`;
+            case 'photo':
+                return value ? 'added a picture' : 'removed the picture';
+            case 'record':
+                return 'removed the room';
+            default:
+                return `changed the ${entry.field}`;
+        }
     }
 
     private async setStatus(item: LocalItem, to: string): Promise<void> {
@@ -947,6 +981,22 @@ class App {
                     el('button', { class: 'btn primary', onclick: () => void this.reportProblem(item) }, 'Send to maintenance'),
                 ),
             );
+        }
+
+        const history = this.histories.get(item.id);
+        if (history && history.length > 0) {
+            const list = el('ol', { class: 'history' });
+            for (const entry of history.slice(0, 8)) {
+                list.append(
+                    el(
+                        'li',
+                        {},
+                        el('span', { class: 'when' }, clock(entry.at)),
+                        el('span', { class: 'what' }, `${entry.actor} ${this.historyLine(entry)}`),
+                    ),
+                );
+            }
+            section.append(el('h3', { class: 'label' }, 'History'), list);
         }
 
         section.append(

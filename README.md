@@ -51,6 +51,10 @@ phone A (no signal)      phone B (no signal)
 
 **Deletes are tombstones, not missing rows.** A row that disappeared would be indistinguishable from a row the phone has never seen, and a phone that was offline for a day would keep showing a room nobody works in any more. The removal travels on the same change stream as a field write, so every phone drops the room at the same cursor position.
 
+**The phone reconnects on its own.** After a failed sync it tries again in two seconds, doubling to half a minute, and the line at the top says how long until the next try. Coming back into signal or reopening the tab tries immediately. Nobody has to touch the switch.
+
+**Every change is kept.** The change stream is the record: opening a room reads back who changed what and when, newest first, from the same rows the phones sync from.
+
 **Retries are safe.** The operation id is generated on the phone and is the primary key of the `operation` table. If a connection drops after the server commits but before the phone hears back, the retry finds the stored result and returns it unchanged.
 
 **Status rules are enforced where they cannot be skipped.** `dirty` cannot jump to `inspected`; a resolution is not a way around the rule either, so keeping your own value is refused when the room has since moved somewhere that value cannot follow.
@@ -116,6 +120,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
 | `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
+| `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, and a 404 for a room that is not there |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.

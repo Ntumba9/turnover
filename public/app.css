@@ -439,6 +439,35 @@ body {
     font-weight: 400;
 }
 
+.history {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history li {
+    display: grid;
+    grid-template-columns: 52px 1fr;
+    gap: 10px;
+    padding: 9px 0;
+    border-top: 1px solid var(--line-soft);
+    font-size: 15px;
+    align-items: baseline;
+}
+
+.history li:first-child {
+    border-top: 0;
+}
+
+.history .when {
+    color: var(--second);
+    font-size: 14px;
+}
+
+.history .what {
+    color: var(--ink);
+}
+
 .pick {
     position: relative;
     display: inline-flex;

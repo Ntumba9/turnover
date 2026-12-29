@@ -38,6 +38,15 @@ export interface ServerConflict {
     resolution: 'mine' | 'theirs' | null;
 }
 
+export interface HistoryEntry {
+    seq: number;
+    field: string;
+    value: unknown;
+    actor: string;
+    deviceId: string;
+    at: string;
+}
+
 export interface PulledChanges {
     changes: ChangeRow[];
     cursor: number;
@@ -98,6 +107,11 @@ export class Api {
     async items(): Promise<ItemView[]> {
         const body = await this.call<{ items: ItemView[] }>('/items');
         return body.items;
+    }
+
+    async history(itemId: string): Promise<HistoryEntry[]> {
+        const body = await this.call<{ history: HistoryEntry[] }>(`/items/${itemId}/history`);
+        return body.history;
     }
 
     async conflicts(): Promise<ServerConflict[]> {

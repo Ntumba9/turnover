@@ -74,6 +74,37 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
         return { status: 200, body: { items: await listItems(db) } };
     }
 
+    const history = /^\/items\/([0-9a-f-]{36})\/history$/.exec(path);
+    if (method === 'GET' && history) {
+        const item = await getItem(db, history[1] as string);
+        if (!item) throw new HttpError(404, 'no such item');
+        const rows = await db.query<{
+            seq: string;
+            field: string;
+            value: unknown;
+            actor: string;
+            device_id: string;
+            at: Date | string;
+        }>(
+            `SELECT seq, field, value, actor, device_id, at FROM change
+             WHERE item_id = $1 ORDER BY seq DESC LIMIT 50`,
+            [history[1]],
+        );
+        return {
+            status: 200,
+            body: {
+                history: rows.rows.map((row) => ({
+                    seq: Number(row.seq),
+                    field: row.field,
+                    value: row.value,
+                    actor: row.actor,
+                    deviceId: row.device_id,
+                    at: new Date(row.at).toISOString(),
+                })),
+            },
+        };
+    }
+
     if (method === 'GET' && path.startsWith('/items/')) {
         const item = await getItem(db, path.slice('/items/'.length));
         if (!item) throw new HttpError(404, 'no such item');
