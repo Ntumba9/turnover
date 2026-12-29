@@ -113,6 +113,23 @@ export class Api {
         });
     }
 
+    upload(payload: {
+        photoId: string;
+        itemId: string;
+        mime: string;
+        width: number;
+        height: number;
+        data: string;
+        actor: string;
+        deviceId: string;
+    }): Promise<{ photoId: string; url: string; duplicate: boolean }> {
+        return this.call<{ photoId: string; url: string; duplicate: boolean }>('/photos', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    }
+
     health(): Promise<{ ok: boolean; demo?: boolean }> {
         return this.call<{ ok: boolean; demo?: boolean }>('/health');
     }

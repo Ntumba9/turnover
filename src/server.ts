@@ -61,6 +61,15 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
 
     try {
         const answer = await handleRequest(db, { method, path, query: url.searchParams, body }, { demo: demoEnabled() });
+        if (answer.raw) {
+            response.writeHead(answer.status, {
+                'content-type': answer.raw.type,
+                'content-length': answer.raw.bytes.byteLength,
+                'cache-control': answer.raw.cache,
+            });
+            response.end(answer.raw.bytes);
+            return;
+        }
         sendJson(response, answer.status, answer.body);
         return;
     } catch (error) {

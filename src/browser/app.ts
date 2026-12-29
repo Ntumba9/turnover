@@ -2,7 +2,9 @@ import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, type ItemView, type ServerConflict } from './api.js';
-import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, type LogEntry } from './idb.js';
+import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, type LogEntry } from './idb.js';
+import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
+import { shrinkPhoto } from './photos.js';
 
 type Role = 'housekeeping' | 'front-desk';
 
@@ -153,6 +155,7 @@ class App {
     private db!: DeviceDb;
     private local!: IdbLocalStore;
     private outbox!: Outbox;
+    private photos!: PhotoQueue;
     private log!: IdbLog;
     private cursor = 0;
     private syncOn = true;
@@ -163,6 +166,8 @@ class App {
     private selected: string | null = null;
     private confirmRemove: string | null = null;
     private readonly drafts = new Map<string, string>();
+    private readonly draftPhotos = new Map<string, PendingPhoto>();
+    private readonly photoUrls = new Map<string, string>();
     private panelOpen = false;
     private lastSync: string | null = null;
     private syncError: string | null = null;
@@ -179,6 +184,10 @@ class App {
         await this.local.hydrate();
         this.log = new IdbLog(this.db);
         this.outbox = new Outbox(new IdbOutboxStore(this.db), this.api, { deviceId: this.device.id, actor: this.device.actor }, this.local);
+        this.photos = new PhotoQueue(new IdbPhotoStore(this.db), this.api, {
+            deviceId: this.device.id,
+            actor: this.device.actor,
+        });
 
         const cursor = await this.db.get<number>('meta', 'cursor');
         this.cursor = typeof cursor === 'number' ? cursor : 0;
@@ -262,6 +271,29 @@ class App {
                 this.cursor = report.cursor;
                 await this.db.put('meta', this.cursor, 'cursor');
                 await this.recordFlush(report, sent, names);
+            }
+            // Pictures go after the ticket that points at them: the server will
+            // not store a photo against a room it has never heard of.
+            const pictures = await this.photos.drain();
+            if (pictures.uploaded.length > 0) {
+                await this.log.append({
+                    at: new Date().toISOString(),
+                    kind: 'pulled',
+                    room: '',
+                    field: '',
+                    value: '',
+                    detail: `${pictures.uploaded.length} picture${pictures.uploaded.length === 1 ? '' : 's'} uploaded`,
+                });
+            }
+            if (pictures.failed.length > 0) {
+                await this.log.append({
+                    at: new Date().toISOString(),
+                    kind: 'error',
+                    room: '',
+                    field: '',
+                    value: '',
+                    detail: `picture not sent yet: ${pictures.failed[0]?.reason ?? 'upload failed'}. It stays queued.`,
+                });
             }
             await this.pull();
             this.syncError = null;
@@ -481,6 +513,59 @@ class App {
         await this.write(item.id, 'assignee', value === '' ? null : value);
     }
 
+    /**
+     * A picture is shrunk here, on the phone, before anything is queued. One that
+     * is still too big after shrinking is refused with its size, not sent slowly.
+     */
+    private async pickPhoto(item: LocalItem, file: File | null): Promise<void> {
+        if (!file) return;
+        try {
+            const shrunk = await shrinkPhoto(file);
+            const id = crypto.randomUUID();
+            this.photoUrls.set(id, URL.createObjectURL(shrunk.blob));
+            this.draftPhotos.set(item.id, {
+                id,
+                itemId: item.id,
+                mime: shrunk.mime,
+                width: shrunk.width,
+                height: shrunk.height,
+                blob: shrunk.blob,
+            });
+            this.notice = `Picture ready, ${Math.round(shrunk.bytes / 1024)} KB.`;
+        } catch (error) {
+            this.draftPhotos.delete(item.id);
+            this.notice = describe(error);
+        }
+        this.render();
+    }
+
+    private draftPhotoView(item: LocalItem): HTMLElement | '' {
+        const draft = this.draftPhotos.get(item.id);
+        if (!draft) return '';
+        return el(
+            'div',
+            { class: 'draft-photo' },
+            el('img', { class: 'photo', src: this.photoUrls.get(draft.id) ?? '', alt: 'The picture on this ticket' }),
+            el(
+                'button',
+                {
+                    class: 'btn ghost',
+                    onclick: () => {
+                        this.draftPhotos.delete(item.id);
+                        this.render();
+                    },
+                },
+                'Remove the picture',
+            ),
+        );
+    }
+
+    private photoSrc(item: LocalItem): string | null {
+        const id = item.fields.photo?.value;
+        if (typeof id !== 'string' || id === '') return null;
+        return this.photoUrls.get(id) ?? `/photos/${id}`;
+    }
+
     private async reportProblem(item: LocalItem): Promise<void> {
         const draft = this.drafts.get(`problem:${item.id}`) ?? '';
         if (draft.trim().length === 0) {
@@ -490,13 +575,18 @@ class App {
         }
         const priority = this.drafts.get(`priority:${item.id}`) ?? 'normal';
         const id = crypto.randomUUID();
+        const picture = this.draftPhotos.get(item.id);
         const opId = await this.outbox.create({
             id,
             kind: 'maintenance',
             room: item.room,
             serviceDate: item.serviceDate,
-            fields: { status: 'open', assignee: null, priority, note: draft.trim() },
+            fields: { status: 'open', assignee: null, priority, note: draft.trim(), photo: picture?.id ?? null },
         });
+        if (picture) {
+            await this.photos.queue({ ...picture, itemId: id });
+            this.draftPhotos.delete(item.id);
+        }
         this.drafts.delete(`problem:${item.id}`);
         await this.log.append({
             at: new Date().toISOString(),
@@ -505,7 +595,9 @@ class App {
             field: 'new item',
             value: draft.trim(),
             opId,
-            detail: 'maintenance item written on this phone, waiting for a connection',
+            detail: picture
+                ? 'maintenance item and its picture written on this phone, waiting for a connection'
+                : 'maintenance item written on this phone, waiting for a connection',
         });
         await this.refresh();
         this.render();
@@ -665,6 +757,9 @@ class App {
             ),
             el('p', { class: 'meta' }, `${assignee}, ${item.kind === 'maintenance' ? 'maintenance' : 'housekeeping'}`),
             note ? el('p', { class: 'note' }, note) : null,
+            item.kind === 'maintenance' && this.photoSrc(item)
+                ? el('img', { class: 'photo thumb', src: this.photoSrc(item) ?? '', alt: `Picture on the ticket for ${item.room}` })
+                : null,
             el(
                 'div',
                 { class: 'badges' },
@@ -746,6 +841,13 @@ class App {
             ),
         );
 
+        if (this.photoSrc(item)) {
+            section.append(
+                el('h3', { class: 'label' }, 'Picture'),
+                el('img', { class: 'photo', src: this.photoSrc(item) ?? '', alt: `Picture on the ticket for ${item.room}` }),
+            );
+        }
+
         section.append(
             el('h3', { class: 'label' }, 'Note'),
             el('textarea', {
@@ -789,6 +891,22 @@ class App {
                         el('option', { value: 'normal', selected: priority === 'normal' }, 'Normal'),
                         el('option', { value: 'urgent', selected: priority === 'urgent' }, 'Urgent'),
                     ),
+                    el(
+                        'label',
+                        { class: 'pick', 'data-focus': `photo-${item.id}` },
+                        'Add a picture',
+                        el('input', {
+                            type: 'file',
+                            accept: 'image/*',
+                            capture: 'environment',
+                            onchange: (event: Event) => void this.pickPhoto(item, (event.target as HTMLInputElement).files?.[0] ?? null),
+                        }),
+                    ),
+                ),
+                this.draftPhotoView(item),
+                el(
+                    'div',
+                    { class: 'actions' },
                     el('button', { class: 'btn primary', onclick: () => void this.reportProblem(item) }, 'Send to maintenance'),
                 ),
             );

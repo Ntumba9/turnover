@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { startServer } from '../src/server.js';
+import { applyBatch } from '../src/sync/apply.js';
+import { PhotoQueue, type PendingPhoto, type PhotoStore } from '../src/outbox/photos.js';
+import { freshDb } from './helpers.js';
+
+const JPEG = Buffer.from(
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJQA/9k=',
+    'base64',
+);
+
+async function withServer(run: (url: string, db: Awaited<ReturnType<typeof freshDb>>) => Promise<void>): Promise<void> {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    try {
+        await run(server.url, db);
+    } finally {
+        await server.close();
+        await db.close();
+    }
+}
+
+async function makeTicket(db: Awaited<ReturnType<typeof freshDb>>): Promise<string> {
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [
+            {
+                type: 'create',
+                opId: crypto.randomUUID(),
+                itemId,
+                kind: 'maintenance',
+                room: 'Room 4',
+                serviceDate: '2026-12-29',
+                fields: { status: 'open', note: 'Air conditioner rattles.', photo: null },
+            },
+        ],
+    });
+    return itemId;
+}
+
+const upload = (url: string, body: Record<string, unknown>) =>
+    fetch(`${url}/photos`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('a picture is stored once and comes back as bytes with its type', async () => {
+    await withServer(async (url, db) => {
+        const itemId = await makeTicket(db);
+        const photoId = crypto.randomUUID();
+        const saved = await upload(url, {
+            photoId,
+            itemId,
+            actor: 'Thabo',
+            deviceId: 'phone-front-desk',
+            mime: 'image/jpeg',
+            width: 1,
+            height: 1,
+            data: JPEG.toString('base64'),
+        });
+        assert.equal(saved.status, 200);
+        const body = (await saved.json()) as { photoId: string; url: string; duplicate: boolean };
+        assert.equal(body.photoId, photoId);
+        assert.equal(body.url, `/photos/${photoId}`);
+        assert.equal(body.duplicate, false);
+
+        const picture = await fetch(`${url}/photos/${photoId}`);
+        assert.equal(picture.status, 200);
+        assert.equal(picture.headers.get('content-type'), 'image/jpeg');
+        const bytes = Buffer.from(await picture.arrayBuffer());
+        assert.deepEqual(bytes, JPEG);
+    });
+});
+
+test('sending the same picture twice stores one copy and says so', async () => {
+    await withServer(async (url, db) => {
+        const itemId = await makeTicket(db);
+        const photoId = crypto.randomUUID();
+        const payload = {
+            photoId,
+            itemId,
+            actor: 'Thabo',
+            deviceId: 'phone-front-desk',
+            mime: 'image/jpeg',
+            width: 1,
+            height: 1,
+            data: JPEG.toString('base64'),
+        };
+        await upload(url, payload);
+        const again = await upload(url, payload);
+        const body = (await again.json()) as { duplicate: boolean };
+        assert.equal(body.duplicate, true);
+        const rows = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM photo WHERE id = $1', [photoId]);
+        assert.equal(rows.rows[0]?.n, '1');
+    });
+});
+
+test('a picture over the cap is refused before it is stored', async () => {
+    await withServer(async (url, db) => {
+        const itemId = await makeTicket(db);
+        const big = Buffer.alloc(700 * 1024, 7);
+        const refused = await upload(url, {
+            photoId: crypto.randomUUID(),
+            itemId,
+            actor: 'Thabo',
+            deviceId: 'phone-front-desk',
+            mime: 'image/jpeg',
+            width: 100,
+            height: 100,
+            data: big.toString('base64'),
+        });
+        assert.equal(refused.status, 413);
+        const rows = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM photo');
+        assert.equal(rows.rows[0]?.n, '0');
+    });
+});
+
+test('only a jpeg or png on a room that exists is accepted', async () => {
+    await withServer(async (url, db) => {
+        const itemId = await makeTicket(db);
+        const base = { photoId: crypto.randomUUID(), itemId, actor: 'Thabo', deviceId: 'phone-front-desk', width: 1, height: 1, data: JPEG.toString('base64') };
+        assert.equal((await upload(url, { ...base, mime: 'image/gif' })).status, 400);
+        assert.equal((await upload(url, { ...base, photoId: crypto.randomUUID(), itemId: crypto.randomUUID(), mime: 'image/jpeg' })).status, 404);
+        assert.equal((await fetch(`${url}/photos/${crypto.randomUUID()}`)).status, 404);
+    });
+});
+
+test('a ticket can carry a picture id, and only a maintenance ticket can', async () => {
+    await withServer(async (_url, db) => {
+        const itemId = await makeTicket(db);
+        const photoId = crypto.randomUUID();
+        const set = await applyBatch(db, {
+            deviceId: 'phone-front-desk',
+            actor: 'Thabo',
+            ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'photo', value: photoId, baseRev: 1 }],
+        });
+        assert.equal(set.results[0]?.status, 'applied');
+
+        const housekeeping = crypto.randomUUID();
+        await applyBatch(db, {
+            deviceId: 'phone-housekeeping',
+            actor: 'Nomsa',
+            ops: [
+                {
+                    type: 'create',
+                    opId: crypto.randomUUID(),
+                    itemId: housekeeping,
+                    kind: 'housekeeping',
+                    room: 'Room 2',
+                    serviceDate: '2026-12-29',
+                    fields: { status: 'dirty' },
+                },
+            ],
+        });
+        const refused = await applyBatch(db, {
+            deviceId: 'phone-housekeeping',
+            actor: 'Nomsa',
+            ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: housekeeping, field: 'photo', value: photoId, baseRev: 0 }],
+        });
+        assert.equal(refused.results[0]?.status, 'rejected');
+        assert.match((refused.results[0] as { reason: string }).reason, /no photo field/);
+    });
+});
+
+test('the queue uploads a picture once and keeps one that fails for the next try', async () => {
+    const store = new Map<string, PendingPhoto>();
+    const photoStore: PhotoStore = {
+        all: async () => [...store.values()],
+        save: async (photo) => void store.set(photo.id, photo),
+        remove: async (id) => void store.delete(id),
+    };
+    const uploaded: string[] = [];
+    let failNext = false;
+    const queue = new PhotoQueue(photoStore, {
+        upload: async (payload) => {
+            assert.equal(payload.actor, 'Thabo', 'a picture carries who sent it');
+            if (failNext) throw new Error('no signal');
+            uploaded.push(payload.photoId);
+            return { photoId: payload.photoId, url: `/photos/${payload.photoId}`, duplicate: false };
+        },
+    }, { deviceId: 'phone-front-desk', actor: 'Thabo' });
+
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
+    await queue.queue({ id: 'p1', itemId: 'i1', mime: 'image/jpeg', width: 10, height: 10, blob });
+
+    failNext = true;
+    const first = await queue.drain();
+    assert.equal(first.uploaded.length, 0);
+    assert.equal(first.waiting, 1);
+    assert.equal((await queue.pending()).length, 1, 'a picture that could not be sent stays queued');
+
+    failNext = false;
+    const second = await queue.drain();
+    assert.deepEqual(second.uploaded, ['p1']);
+    assert.equal((await queue.pending()).length, 0);
+    assert.deepEqual(uploaded, ['p1'], 'the server saw it once');
+});

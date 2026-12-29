@@ -1,3 +1,4 @@
+import { isUuid } from '../domain/fields.js';
 import type { Db } from '../db/types.js';
 import { applyBatch } from '../sync/apply.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from '../sync/read.js';
@@ -13,7 +14,9 @@ export interface RouteRequest {
 
 export interface RouteResponse {
     status: number;
-    body: unknown;
+    body?: unknown;
+    /** A picture, or anything else that is not JSON. */
+    raw?: { type: string; bytes: Uint8Array; cache: string };
 }
 
 export class HttpError extends Error {
@@ -82,6 +85,28 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
         return { status: 200, body: { conflicts: await listConflicts(db, openOnly) } };
     }
 
+    if (method === 'POST' && path === '/photos') {
+        return { status: 200, body: await savePhoto(db, body) };
+    }
+
+    const photo = /^\/photos\/([0-9a-f-]{36})$/.exec(path);
+    if (method === 'GET' && photo) {
+        const found = await db.query<{ mime: string; bytes: Uint8Array | string }>(
+            'SELECT mime, bytes FROM photo WHERE id = $1',
+            [photo[1]],
+        );
+        const row = found.rows[0];
+        if (!row) throw new HttpError(404, 'no such photo');
+        return {
+            status: 200,
+            raw: {
+                type: row.mime,
+                bytes: typeof row.bytes === 'string' ? new Uint8Array(Buffer.from(row.bytes, 'base64')) : row.bytes,
+                cache: 'public, max-age=31536000, immutable',
+            },
+        };
+    }
+
     const resolve = /^\/conflicts\/([0-9a-f-]{36})\/resolve$/.exec(path);
     if (method === 'POST' && resolve) {
         const input = (body ?? {}) as Record<string, unknown>;
@@ -103,4 +128,65 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
 
 export function isMissingRoute(error: unknown): boolean {
     return error instanceof HttpError && error.status === 404 && error.message === 'no such route';
+}
+
+/** The largest picture the server will keep, after the phone has already shrunk it. */
+export const MAX_PHOTO_BYTES = 640 * 1024;
+
+interface PhotoInput {
+    photoId?: unknown;
+    itemId?: unknown;
+    actor?: unknown;
+    deviceId?: unknown;
+    mime?: unknown;
+    width?: unknown;
+    height?: unknown;
+    data?: unknown;
+}
+
+/**
+ * A photo arrives on its own, before the ticket that points at it. The id is the
+ * phone's, so a retry after a dropped connection finds the row it already wrote
+ * and returns the same answer instead of storing a second copy.
+ */
+async function savePhoto(db: Db, body: unknown): Promise<{ photoId: string; url: string; duplicate: boolean }> {
+    const input = (body ?? {}) as PhotoInput;
+    if (!isUuid(input.photoId)) throw new HttpError(400, 'photoId must be a uuid');
+    if (!isUuid(input.itemId)) throw new HttpError(400, 'itemId must be a uuid');
+    if (typeof input.actor !== 'string' || input.actor.length === 0 || input.actor.length > 80) {
+        throw new HttpError(400, 'actor is required');
+    }
+    if (typeof input.deviceId !== 'string' || input.deviceId.length === 0 || input.deviceId.length > 64) {
+        throw new HttpError(400, 'deviceId is required');
+    }
+    if (input.mime !== 'image/jpeg' && input.mime !== 'image/png') {
+        throw new HttpError(400, 'mime must be image/jpeg or image/png');
+    }
+    const width = Number(input.width);
+    const height = Number(input.height);
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+        throw new HttpError(400, 'width and height must be positive integers');
+    }
+    if (typeof input.data !== 'string' || input.data.length === 0) throw new HttpError(400, 'data must be base64');
+
+    const existing = await db.query<{ id: string }>('SELECT id FROM photo WHERE id = $1', [input.photoId]);
+    const photoId = input.photoId;
+    if (existing.rows.length > 0) return { photoId, url: `/photos/${photoId}`, duplicate: true };
+
+    const bytes = Buffer.from(input.data, 'base64');
+    if (bytes.byteLength === 0) throw new HttpError(400, 'data is not base64');
+    if (bytes.byteLength > MAX_PHOTO_BYTES) {
+        throw new HttpError(413, `a photo must be ${Math.round(MAX_PHOTO_BYTES / 1024)} KB or smaller`);
+    }
+
+    const item = await db.query<{ id: string }>('SELECT id FROM work_item WHERE id = $1 AND deleted_at IS NULL', [input.itemId]);
+    if (item.rows.length === 0) throw new HttpError(404, 'no such item');
+
+    const inserted = await db.query(
+        `INSERT INTO photo (id, item_id, mime, width, height, byte_size, bytes, actor, device_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (id) DO NOTHING`,
+        [photoId, input.itemId, input.mime, width, height, bytes.byteLength, bytes, input.actor, input.deviceId],
+    );
+    return { photoId, url: `/photos/${photoId}`, duplicate: inserted.rowCount === 0 };
 }

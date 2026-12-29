@@ -1,10 +1,12 @@
 import type { FieldKey } from '../domain/fields.js';
 import { LocalStore, type LocalItem, type OutboxStore, type PendingOp } from '../outbox/outbox.js';
+import type { PendingPhoto, PhotoStore } from '../outbox/photos.js';
 
 const STORE_OUTBOX = 'outbox';
 const STORE_ITEMS = 'items';
 const STORE_META = 'meta';
 const STORE_LOG = 'log';
+const STORE_PHOTOS = 'photos';
 
 export interface LogEntry {
     id?: string;
@@ -55,6 +57,7 @@ export class DeviceDb {
             if (!db.objectStoreNames.contains(STORE_ITEMS)) db.createObjectStore(STORE_ITEMS, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
             if (!db.objectStoreNames.contains(STORE_LOG)) db.createObjectStore(STORE_LOG, { keyPath: 'id' });
+            if (!db.objectStoreNames.contains(STORE_PHOTOS)) db.createObjectStore(STORE_PHOTOS, { keyPath: 'id' });
         };
         const db = await request(opening);
         return new DeviceDb(db);
@@ -99,6 +102,24 @@ export class DeviceDb {
         await this.clear(STORE_ITEMS);
         await this.clear(STORE_META);
         await this.clear(STORE_LOG);
+        await this.clear(STORE_PHOTOS);
+    }
+}
+
+/** Photos waiting to be sent, kept whole until the server has them. */
+export class IdbPhotoStore implements PhotoStore {
+    constructor(private readonly db: DeviceDb) {}
+
+    async all(): Promise<PendingPhoto[]> {
+        return this.db.getAll<PendingPhoto>(STORE_PHOTOS);
+    }
+
+    async save(photo: PendingPhoto): Promise<void> {
+        await this.db.put(STORE_PHOTOS, photo);
+    }
+
+    async remove(id: string): Promise<void> {
+        await this.db.delete(STORE_PHOTOS, id);
     }
 }
 

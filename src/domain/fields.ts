@@ -1,6 +1,6 @@
 export type ItemKind = 'housekeeping' | 'maintenance';
 
-export const FIELDS = ['status', 'assignee', 'priority', 'note'] as const;
+export const FIELDS = ['status', 'assignee', 'priority', 'note', 'photo'] as const;
 export type FieldKey = (typeof FIELDS)[number];
 
 export function isFieldKey(value: unknown): value is FieldKey {
@@ -42,9 +42,9 @@ export function canTransition(kind: ItemKind, from: string, to: string): boolean
     return (TRANSITIONS[kind][from] ?? []).includes(to);
 }
 
-/** Priority is a maintenance idea. Housekeeping tasks do not carry one. */
+/** Priority and a photo are maintenance ideas. Housekeeping tasks carry neither. */
 export function fieldsFor(kind: ItemKind): readonly FieldKey[] {
-    return kind === 'maintenance' ? ['status', 'assignee', 'priority', 'note'] : ['status', 'assignee', 'note'];
+    return kind === 'maintenance' ? ['status', 'assignee', 'priority', 'note', 'photo'] : ['status', 'assignee', 'note'];
 }
 
 export type Validation = { ok: true } | { ok: false; reason: string };
@@ -72,6 +72,9 @@ export function validateField(kind: ItemKind, field: FieldKey, value: unknown): 
             return typeof value === 'string' && value.length <= 2000
                 ? { ok: true }
                 : { ok: false, reason: 'note must be 2000 characters or fewer, or null' };
+        case 'photo':
+            if (value === null) return { ok: true };
+            return isUuid(value) ? { ok: true } : { ok: false, reason: 'photo must be a photo id, or null' };
     }
 }
 

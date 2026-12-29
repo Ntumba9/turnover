@@ -47,6 +47,12 @@ export function createFetchHandler(options: HandlerOptions): (request: Request) 
                 { method: request.method, path: url.pathname, query: url.searchParams, body },
                 { demo: options.demo === true },
             );
+            if (answer.raw) {
+                return new Response(new Uint8Array(answer.raw.bytes), {
+                    status: answer.status,
+                    headers: { 'content-type': answer.raw.type, 'cache-control': answer.raw.cache },
+                });
+            }
             return json(answer.status, answer.body);
         } catch (error) {
             if (!isMissingRoute(error)) {
