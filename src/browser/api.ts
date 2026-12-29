@@ -109,9 +109,9 @@ export class Api {
         return body.items;
     }
 
-    async history(itemId: string): Promise<HistoryEntry[]> {
-        const body = await this.call<{ history: HistoryEntry[] }>(`/items/${itemId}/history`);
-        return body.history;
+    async history(itemId: string, before?: number): Promise<{ history: HistoryEntry[]; hasMore: boolean }> {
+        const suffix = before === undefined ? '' : `?before=${before}`;
+        return this.call<{ history: HistoryEntry[]; hasMore: boolean }>(`/items/${itemId}/history${suffix}`);
     }
 
     async conflicts(): Promise<ServerConflict[]> {

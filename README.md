@@ -53,7 +53,7 @@ phone A (no signal)      phone B (no signal)
 
 **The phone reconnects on its own.** After a failed sync it tries again in two seconds, doubling to half a minute, and the line at the top says how long until the next try. Coming back into signal or reopening the tab tries immediately. Nobody has to touch the switch.
 
-**Every change is kept.** The change stream is the record: opening a room reads back who changed what and when, newest first, from the same rows the phones sync from.
+**Every change is kept.** The change stream is the record: opening a room reads back who changed what and when, newest first, from the same rows the phones sync from. A long record pages backwards with Show earlier, and a room that has been removed keeps its history: it appears under Removed on the list and opens read only, so the question "what happened to Room 6" still has an answer.
 
 **Retries are safe.** The operation id is generated on the phone and is the primary key of the `operation` table. If a connection drops after the server commits but before the phone hears back, the retry finds the stored result and returns it unchanged.
 
@@ -120,7 +120,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
 | `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
-| `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, and a 404 for a room that is not there |
+| `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, paging backwards without losing or repeating a change, a removed room keeping its history, and a 404 for a room that never existed |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.
@@ -154,6 +154,7 @@ Point the web root at `board/` and that is the whole install. `TURNOVER_API` in 
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it and when. A removal reads as a removal.
+- **A room's history**, one click from its row: every change, who made it and when, with Show earlier for a long record. It works for a room that has been removed.
 - **Every room, grouped by state, worst first.** Dirty, then cleaning, ready, inspected, then the maintenance states. Each row is the room, who has it, the note, and who last moved it.
 - **A summary line** the person walking past can read: "6 rooms. 3 dirty. 1 being cleaned. 1 needs a decision."
 - **It refreshes itself** every 60 seconds with a meta refresh, so a screen left on shows the current board with no JavaScript and no tab left open.
@@ -170,7 +171,7 @@ Point the web root at `board/` and that is the whole install. `TURNOVER_API` in 
 php board/tests/run.php
 ```
 
-28 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+35 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 

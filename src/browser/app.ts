@@ -170,6 +170,9 @@ class App {
     private readonly draftPhotos = new Map<string, PendingPhoto>();
     private readonly photoUrls = new Map<string, string>();
     private readonly histories = new Map<string, HistoryEntry[]>();
+    private readonly historyMore = new Map<string, boolean>();
+    private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
+    private removedOpen: string | null = null;
     private panelOpen = false;
     private lastSync: string | null = null;
     private syncError: string | null = null;
@@ -273,6 +276,10 @@ class App {
         return JSON.stringify({
             selected: this.selected,
             confirmRemove: this.confirmRemove,
+            removedOpen: this.removedOpen,
+            removed: [...this.removed.entries()],
+            historyMore: [...this.historyMore.entries()],
+            histories: [...this.histories.entries()].map(([id, entries]) => [id, entries.length]),
             syncOn: this.syncOn,
             error: this.syncError,
             retryIn: this.retryAt === null ? 0 : Math.max(0, Math.ceil((this.retryAt - Date.now()) / 1000)),
@@ -357,7 +364,7 @@ class App {
      * what the server actually holds.
      */
     private async recordFlush(report: FlushReport, sent: Op[], names: Map<string, string>): Promise<void> {
-        for (const change of report.changes) this.remember(change);
+        for (const change of report.changes) this.noteChange(change);
         const results = new Map(
             [...report.applied, ...report.removed, ...report.conflicts, ...report.rejected].map((result) => [result.opId, result]),
         );
@@ -422,7 +429,7 @@ class App {
         const missing = pulled.changes.some((change) => !known.has(change.itemId));
         if (missing) await this.fetchItems();
         this.local.mergeChanges(pulled.changes);
-        for (const change of pulled.changes) this.remember(change);
+        for (const change of pulled.changes) this.noteChange(change);
         if (this.selected && !this.local.get(this.selected)) this.selected = null;
         if (pulled.cursor !== this.cursor) {
             this.cursor = pulled.cursor;
@@ -453,6 +460,21 @@ class App {
                 this.history.set(fieldKey(item.id, field), { rev: state.rev, actor: state.actor, at: state.updatedAt });
             }
             this.local.put({ id: item.id, kind: item.kind, room: item.room, serviceDate: item.serviceDate, fields });
+        }
+    }
+
+    /** One change, wherever it came from: the pull, or this phone's own flush. */
+    private noteChange(change: ChangeRow): void {
+        this.remember(change);
+        if (change.field !== 'record') return;
+        const value = change.value as { deleted?: boolean; room?: string; kind?: string } | null;
+        if (value?.deleted) {
+            this.removed.set(change.itemId, {
+                room: value.room ?? 'A room',
+                kind: value.kind ?? 'housekeeping',
+                actor: change.actor,
+                at: change.at,
+            });
         }
     }
 
@@ -497,15 +519,48 @@ class App {
     }
 
     /** The change stream is the record of who changed what, so it is read back rather than rebuilt. */
-    private async loadHistory(itemId: string): Promise<void> {
+    private async loadHistory(itemId: string, before?: number): Promise<void> {
         try {
-            const entries = await this.api.history(itemId);
-            this.histories.set(itemId, entries);
+            const page = await this.api.history(itemId, before);
+            const earlier = before === undefined ? [] : this.histories.get(itemId) ?? [];
+            this.histories.set(itemId, [...earlier, ...page.history]);
+            this.historyMore.set(itemId, page.hasMore);
         } catch {
             // A phone with no signal still shows the room; the history can wait for the next visit.
             return;
         }
-        if (this.selected === itemId) this.render();
+        if (this.selected === itemId || this.removedOpen === itemId) this.render();
+    }
+
+    private historyList(itemId: string): HTMLElement | '' {
+        const history = this.histories.get(itemId);
+        if (!history || history.length === 0) return '';
+        const list = el('ol', { class: 'history' });
+        for (const entry of history) {
+            list.append(
+                el(
+                    'li',
+                    {},
+                    el('span', { class: 'when' }, clock(entry.at)),
+                    el('span', { class: 'what' }, `${entry.actor} ${this.historyLine(entry)}`),
+                ),
+            );
+        }
+        if (this.historyMore.get(itemId)) {
+            const last = history[history.length - 1];
+            list.append(
+                el(
+                    'li',
+                    { class: 'more' },
+                    el(
+                        'button',
+                        { class: 'btn ghost', onclick: () => void this.loadHistory(itemId, last?.seq) },
+                        'Show earlier',
+                    ),
+                ),
+            );
+        }
+        return list;
     }
 
     private historyLine(entry: HistoryEntry): string {
@@ -726,13 +781,49 @@ class App {
 
     // ---------- views ----------
 
+    private openRemoved(itemId: string): void {
+        this.removedOpen = itemId;
+        this.notice = null;
+        this.render();
+        void this.loadHistory(itemId);
+    }
+
+    private removedView(itemId: string): HTMLElement {
+        const entry = this.removed.get(itemId);
+        const section = el(
+            'section',
+            { class: 'detail' },
+            el(
+                'button',
+                {
+                    class: 'back',
+                    onclick: () => {
+                        this.removedOpen = null;
+                        this.render();
+                    },
+                },
+                'All rooms',
+            ),
+            el('div', { class: 'detail-head' }, el('h2', {}, entry?.room ?? 'A room'), el('span', { class: 'pill' }, 'Removed')),
+            el(
+                'p',
+                { class: 'meta' },
+                entry ? `${entry.actor} removed it at ${clock(entry.at)}. Nothing here can be changed.` : 'This room is gone.',
+            ),
+        );
+        const history = this.historyList(itemId);
+        if (history !== '') section.append(el('h3', { class: 'label' }, 'What happened'), history);
+        return section;
+    }
+
     private view(): HTMLElement {
         const wrap = el('div', { class: 'phone' }, this.topbar());
         wrap.append(this.syncbar());
         if (this.notice) wrap.append(el('p', { class: 'notice' }, this.notice));
         const main = el('main', { class: 'main' });
         const selected = this.selected ? this.local.get(this.selected) : undefined;
-        if (selected) main.append(this.detail(selected));
+        if (this.removedOpen) main.append(this.removedView(this.removedOpen));
+        else if (selected) main.append(this.detail(selected));
         else {
             const open = this.conflicts.length;
             if (open > 0) main.append(this.conflictSection());
@@ -800,6 +891,24 @@ class App {
             return section;
         }
         for (const item of items) section.append(this.roomCard(item));
+        if (this.removed.size > 0) {
+            const gone = el(
+                'section',
+                { class: 'gone' },
+                el('h2', { class: 'section-title' }, 'Removed', el('span', { class: 'count' }, String(this.removed.size))),
+            );
+            for (const [itemId, entry] of this.removed) {
+                gone.append(
+                    el(
+                        'article',
+                        { class: 'room gone-room', onclick: () => this.openRemoved(itemId) },
+                        el('div', { class: 'room-head' }, el('h3', {}, entry.room), el('span', { class: 'pill' }, 'Removed')),
+                        el('p', { class: 'meta' }, `${entry.actor} removed it at ${clock(entry.at)}`),
+                    ),
+                );
+            }
+            section.append(gone);
+        }
         return section;
     }
 
@@ -983,20 +1092,9 @@ class App {
             );
         }
 
-        const history = this.histories.get(item.id);
-        if (history && history.length > 0) {
-            const list = el('ol', { class: 'history' });
-            for (const entry of history.slice(0, 8)) {
-                list.append(
-                    el(
-                        'li',
-                        {},
-                        el('span', { class: 'when' }, clock(entry.at)),
-                        el('span', { class: 'what' }, `${entry.actor} ${this.historyLine(entry)}`),
-                    ),
-                );
-            }
-            section.append(el('h3', { class: 'label' }, 'History'), list);
+        const history = this.historyList(item.id);
+        if (history !== '') {
+            section.append(el('h3', { class: 'label' }, 'History'), history);
         }
 
         section.append(

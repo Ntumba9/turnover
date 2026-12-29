@@ -459,6 +459,24 @@ body {
     border-top: 0;
 }
 
+.history li.more {
+    display: block;
+    padding: 12px 0 2px;
+}
+
+.history li.more .btn {
+    min-height: 0;
+    padding: 0;
+}
+
+.gone {
+    border-top: 1px solid var(--line);
+}
+
+.gone-room {
+    opacity: 0.85;
+}
+
 .history .when {
     color: var(--second);
     font-size: 14px;

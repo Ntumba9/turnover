@@ -128,6 +128,7 @@ function board_group_rooms(array $items): array
         $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
         $state = (string) ($fields['status']['value'] ?? '');
         $groups[$state][] = [
+            'id' => (string) ($item['id'] ?? ''),
             'room' => (string) ($item['room'] ?? 'Room'),
             'kind' => (string) ($item['kind'] ?? 'housekeeping'),
             'state' => $state,
@@ -261,7 +262,7 @@ function board_page(?array $state, array $config, DateTimeZone $zone, ?string $s
                 $note = mb_substr($note, 0, 147) . '...';
             }
             $html[] = '<li class="room">';
-            $html[] = '<span class="name">' . e($room['room']) . '</span>';
+            $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a></span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
             $html[] = '<span class="note">' . e($note) . '</span>';
             $html[] = '<span class="when">' . e(trim($room['actor'] . ' ' . board_clock($room['at'], $zone))) . '</span>';
@@ -278,6 +279,91 @@ function board_page(?array $state, array $config, DateTimeZone $zone, ?string $s
     $html[] = '</main>';
     $html[] = '</body>';
     $html[] = '</html>';
+
+    return implode("\n", $html);
+}
+
+/** What one change did, in the words a person would use. */
+function board_change_line(array $change): string
+{
+    $field = (string) ($change['field'] ?? '');
+    $value = $change['value'] ?? null;
+    switch ($field) {
+        case 'status':
+            return 'moved the status to ' . board_state_label((string) $value);
+        case 'assignee':
+            return $value === null || $value === '' ? 'cleared the assignee' : 'assigned it to ' . (string) $value;
+        case 'note':
+            return $value === null || $value === '' ? 'cleared the note' : 'wrote a note';
+        case 'priority':
+            return 'set the priority to ' . (string) $value;
+        case 'photo':
+            return $value === null || $value === '' ? 'removed the picture' : 'added a picture';
+        case 'record':
+            return 'removed the room';
+        default:
+            return 'changed the ' . $field;
+    }
+}
+
+/** The history page for one room. Pure, like the board itself. */
+function board_history_page(
+    string $id,
+    ?array $history,
+    bool $hasMore,
+    ?string $error,
+    array $config,
+    DateTimeZone $zone,
+    DateTimeImmutable $now,
+    ?string $roomName = null,
+): string {
+    $title = (string) ($config['title'] ?? '');
+    $room = $roomName !== null && $roomName !== '' ? $roomName : null;
+    foreach ($history ?? [] as $entry) {
+        $value = $entry['value'] ?? null;
+        if ($room === null && is_array($value) && isset($value['room']) && $value['room'] !== '') {
+            $room = (string) $value['room'];
+        }
+    }
+
+    $html = [];
+    $html[] = '<!doctype html><html lang="en"><head><meta charset="utf-8">';
+    $html[] = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    $html[] = '<meta http-equiv="refresh" content="' . (int) ($config['refresh'] ?? 60) . '">';
+    $html[] = '<title>' . e(($room ?? 'Room') . ' history') . '</title>';
+    $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
+    $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>' . e($room ?? 'Room') . '</h1></div>';
+    $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
+
+    if ($error !== null) {
+        $html[] = '<p class="banner">The server is not answering, so this record cannot be read right now.</p>';
+        $html[] = '<p class="reason">' . e($error) . '</p>';
+        $html[] = '</main></body></html>';
+
+        return implode("\n", $html);
+    }
+
+    if ($history === null || $history === []) {
+        $html[] = '<p class="quiet">Nothing has happened to this room yet.</p>';
+        $html[] = '</main></body></html>';
+
+        return implode("\n", $html);
+    }
+
+    $html[] = '<ul class="timeline">';
+    foreach ($history as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        $html[] = '<li><span class="when">' . e(board_clock((string) ($entry['at'] ?? ''), $zone)) . '</span>';
+        $html[] = '<span class="what">' . e((string) ($entry['actor'] ?? 'somebody')) . ' ' . e(board_change_line($entry)) . '</span></li>';
+    }
+    $html[] = '</ul>';
+    if ($hasMore) {
+        $last = end($history);
+        $html[] = '<p class="quiet"><a class="back" href="history.php?id=' . e($id) . '&amp;before=' . (int) ($last['seq'] ?? 0) . '">Show earlier</a></p>';
+    }
+    $html[] = '</main></body></html>';
 
     return implode("\n", $html);
 }

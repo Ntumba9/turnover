@@ -266,3 +266,30 @@ body {
         grid-column: 1 / -1;
     }
 }
+
+.timeline {
+    margin: 26px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.timeline li {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 18px;
+    align-items: baseline;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 18px;
+}
+
+.timeline .when {
+    color: var(--second);
+    font-size: 15px;
+}
+
+.back {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+}

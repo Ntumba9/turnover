@@ -109,6 +109,21 @@ $line = board_conflict_line($removal, [], $zone);
 check('a removal reads as a removal', contains($line, 'was removed by Nomsa'));
 check('and says what moved after it', contains($line, 'note by Thabo'));
 
+echo "\nthe history of one room\n";
+$entries = [
+    ['seq' => 9, 'field' => 'status', 'value' => 'cleaning', 'actor' => 'Nomsa', 'at' => '2026-12-29T07:10:00.000Z'],
+    ['seq' => 8, 'field' => 'note', 'value' => 'Carpet needs the vacuum.', 'actor' => 'Thabo', 'at' => '2026-12-29T07:05:00.000Z'],
+    ['seq' => 7, 'field' => 'record', 'value' => ['deleted' => true, 'room' => 'Room 6'], 'actor' => 'Thabo', 'at' => '2026-12-29T07:00:00.000Z'],
+];
+$historyPage = board_history_page('11111111-1111-4111-8111-111111111104', $entries, false, null, $config, $zone, new DateTimeImmutable('now'));
+check('the history page names the room it is about', contains($historyPage, 'Room 6'));
+check('it says what each change did', contains($historyPage, 'Nomsa moved the status to Cleaning'));
+check('and who wrote the note', contains($historyPage, 'Thabo wrote a note'));
+check('a removal reads as a removal', contains($historyPage, 'Thabo removed the room'));
+check('it links back to the board', contains($historyPage, 'Back to the board'));
+check('a page with more behind it offers the way back', contains(board_history_page('11111111-1111-4111-8111-111111111104', $entries, true, null, $config, $zone, new DateTimeImmutable('now')), 'Show earlier'));
+check('an unreachable server says so on this page too', contains(board_history_page('11111111-1111-4111-8111-111111111104', null, false, 'connection refused', $config, $zone, new DateTimeImmutable('now')), 'cannot be read right now'));
+
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused');
 check('says the server is not answering', contains($stale, 'The server is not answering'));

@@ -10,20 +10,9 @@ declare(strict_types=1);
 require __DIR__ . '/src/api.php';
 require __DIR__ . '/src/render.php';
 
-$config = [
-    'api' => getenv('TURNOVER_API') ?: 'https://turnover-alpha.vercel.app',
-    'title' => '',
-    'refresh' => 60,
-    'timeout' => 5.0,
-    'timezone' => 'Africa/Johannesburg',
-];
-$configFile = __DIR__ . '/config.php';
-if (is_file($configFile)) {
-    $loaded = require $configFile;
-    if (is_array($loaded)) {
-        $config = array_merge($config, $loaded);
-    }
-}
+require __DIR__ . '/src/config.php';
+
+$config = board_config();
 
 $zone = new DateTimeZone((string) $config['timezone']);
 $now = new DateTimeImmutable('now', $zone);

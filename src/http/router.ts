@@ -76,8 +76,16 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
 
     const history = /^\/items\/([0-9a-f-]{36})\/history$/.exec(path);
     if (method === 'GET' && history) {
-        const item = await getItem(db, history[1] as string);
-        if (!item) throw new HttpError(404, 'no such item');
+        // A removed room keeps its record: the row is still there, marked, and the
+        // question "what happened to Room 6" is asked after it is gone.
+        const item = await db.query<{ id: string }>('SELECT id FROM work_item WHERE id = $1', [history[1]]);
+        if (item.rows.length === 0) throw new HttpError(404, 'no such item');
+        const before = query.get('before');
+        const beforeSeq = before === null ? null : Number(before);
+        if (beforeSeq !== null && (!Number.isInteger(beforeSeq) || beforeSeq <= 0)) {
+            throw new HttpError(400, 'before must be a positive change number');
+        }
+        const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
         const rows = await db.query<{
             seq: string;
             field: string;
@@ -87,13 +95,16 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
             at: Date | string;
         }>(
             `SELECT seq, field, value, actor, device_id, at FROM change
-             WHERE item_id = $1 ORDER BY seq DESC LIMIT 50`,
-            [history[1]],
+             WHERE item_id = $1 AND ($2::bigint IS NULL OR seq < $2)
+             ORDER BY seq DESC LIMIT $3`,
+            [history[1], beforeSeq, limit + 1],
         );
+        const hasMore = rows.rows.length > limit;
+        const page = hasMore ? rows.rows.slice(0, limit) : rows.rows;
         return {
             status: 200,
             body: {
-                history: rows.rows.map((row) => ({
+                history: page.map((row) => ({
                     seq: Number(row.seq),
                     field: row.field,
                     value: row.value,
@@ -101,6 +112,7 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
                     deviceId: row.device_id,
                     at: new Date(row.at).toISOString(),
                 })),
+                hasMore,
             },
         };
     }
