@@ -3,6 +3,7 @@ import { Outbox, type FlushReport, type LocalField, type LocalItem, type Pending
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, type ItemView, type ServerConflict } from './api.js';
 import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, type LogEntry } from './idb.js';
+import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
 import { shrinkPhoto } from './photos.js';
 
@@ -174,6 +175,8 @@ class App {
     private notice: string | null = null;
     private running = false;
     private timer: number | null = null;
+    private retryIn = 0;
+    private retryAt: number | null = null;
     private lastSignature: string | null = null;
 
     constructor(private readonly device: DeviceConfig) {}
@@ -197,7 +200,31 @@ class App {
         await this.refresh();
         this.render();
         if (this.syncOn) await this.sync();
-        this.timer = window.setInterval(() => void this.sync(), 3000);
+        window.addEventListener('online', () => this.wake());
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') this.wake();
+        });
+        // The countdown is display only: it keeps the line honest while the phone waits.
+        window.setInterval(() => {
+            if (this.retryAt !== null) this.render();
+        }, 1000);
+    }
+
+    /** Something suggests the network is back: try now instead of waiting out the backoff. */
+    private wake(): void {
+        if (!this.syncOn || this.running) return;
+        this.retryIn = 0;
+        this.retryAt = null;
+        if (this.timer !== null) window.clearTimeout(this.timer);
+        this.timer = null;
+        void this.sync();
+    }
+
+    private schedule(delayMs: number): void {
+        if (this.timer !== null) window.clearTimeout(this.timer);
+        this.timer = window.setTimeout(() => void this.sync(), delayMs);
+        this.retryIn = delayMs;
+        this.retryAt = Date.now() + delayMs;
     }
 
     private async refresh(): Promise<void> {
@@ -247,6 +274,7 @@ class App {
             confirmRemove: this.confirmRemove,
             syncOn: this.syncOn,
             error: this.syncError,
+            retryIn: this.retryAt === null ? 0 : Math.max(0, Math.ceil((this.retryAt - Date.now()) / 1000)),
             notice: this.notice,
             panel: this.panelOpen,
             lastSync: this.lastSync ? clock(this.lastSync) : '',
@@ -297,6 +325,8 @@ class App {
             }
             await this.pull();
             this.syncError = null;
+            this.retryIn = 0;
+            this.retryAt = null;
             this.lastSync = new Date().toISOString();
         } catch (error) {
             this.syncError = describe(error);
@@ -311,6 +341,9 @@ class App {
         } finally {
             this.running = false;
             await this.refresh();
+            // The phone retries on its own: soon after a drop, less often as it
+            // drags on, and straight away if the browser says the network is back.
+            if (this.syncOn) this.schedule(this.syncError ? nextRetry(this.retryIn) : 3000);
             this.render();
         }
     }
@@ -706,7 +739,11 @@ class App {
         let line: string;
         const pending = `${waiting} change${waiting === 1 ? '' : 's'} waiting`;
         if (!this.syncOn) line = waiting === 0 ? 'Offline. Nothing waiting.' : `Offline. ${pending}.`;
-        else if (this.syncError) line = waiting === 0 ? "Can't reach the server." : `Can't reach the server. ${pending}.`;
+        else if (this.syncError) {
+            const waitingPart = waiting === 0 ? '' : ` ${pending}.`;
+            const soon = this.retryAt === null ? '' : ` ${retryLine(Math.max(0, this.retryAt - Date.now()))}`;
+            line = `Can't reach the server.${waitingPart}${soon}`;
+        }
         else if (this.lastSync) line = waiting === 0 ? `Synced at ${clock(this.lastSync)}.` : `Synced at ${clock(this.lastSync)}. ${pending}.`;
         else line = 'Not synced yet.';
         return el(
