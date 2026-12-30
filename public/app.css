@@ -845,3 +845,22 @@ textarea.input {
 .demo-actions .ghost {
     margin-top: 0;
 }
+
+/* The way to add a room, quiet until someone wants it. */
+.add-line {
+    margin-top: 18px;
+}
+
+.add-room {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+}
+
+.add-room .input {
+    margin-bottom: 14px;
+}
+
+.add-room .actions {
+    margin-top: 4px;
+}

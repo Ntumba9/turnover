@@ -146,6 +146,12 @@ function readDate(iso: string): string {
     return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 }
 
+function todayIso(): string {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 function roomOrder(item: LocalItem): string {
     const number = Number(/(\d+)/.exec(item.room)?.[1] ?? 0);
     return `${String(number).padStart(3, '0')}-${item.kind}`;
@@ -174,6 +180,9 @@ class App {
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
     private historyOnly: 'all' | 'decisions' = 'all';
+    private addOpen = false;
+    private newRoom = '';
+    private newKind: ItemKind = 'housekeeping';
     private panelOpen = false;
     private lastSync: string | null = null;
     private syncError: string | null = null;
@@ -283,6 +292,9 @@ class App {
             historyMore: [...this.historyMore.entries()],
             histories: [...this.histories.entries()].map(([id, entries]) => [id, entries.length]),
             historyOnly: this.historyOnly,
+            addOpen: this.addOpen,
+            newRoom: this.newRoom,
+            newKind: this.newKind,
             syncOn: this.syncOn,
             error: this.syncError,
             retryIn: this.retryAt === null ? 0 : Math.max(0, Math.ceil((this.retryAt - Date.now()) / 1000)),
@@ -499,6 +511,55 @@ class App {
             opId,
             detail: 'written on this phone, waiting for a connection',
         });
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+    }
+
+    /**
+     * A room the property has that the phone was not given: a new unit, or one
+     * that was removed by mistake. It goes through the outbox like any other
+     * write, so it works with no signal and lands exactly once.
+     */
+    private async addRoom(): Promise<void> {
+        const room = this.newRoom.trim();
+        if (room === '') {
+            this.notice = 'Give the room a name, like Room 7.';
+            this.render();
+            return;
+        }
+        const serviceDate = this.local.list()[0]?.serviceDate ?? todayIso();
+        const clash = this.local
+            .list()
+            .some(
+                (item) =>
+                    item.room.toLowerCase() === room.toLowerCase() && item.kind === this.newKind && item.serviceDate === serviceDate,
+            );
+        if (clash) {
+            this.notice = `${room} is already on today's list as ${this.newKind === 'maintenance' ? 'a maintenance ticket' : 'housekeeping'}.`;
+            this.render();
+            return;
+        }
+        const itemId = crypto.randomUUID();
+        const opId = await this.outbox.create({
+            id: itemId,
+            kind: this.newKind,
+            room,
+            serviceDate,
+            fields: { status: this.newKind === 'maintenance' ? 'open' : 'dirty' },
+        });
+        await this.log.append({
+            at: new Date().toISOString(),
+            kind: 'queued',
+            room,
+            field: 'status',
+            value: this.newKind === 'maintenance' ? 'Open' : 'Dirty',
+            opId,
+            detail: 'new room, waiting for a connection',
+        });
+        this.addOpen = false;
+        this.newRoom = '';
+        this.notice = `${room} added.`;
         await this.refresh();
         this.render();
         if (this.syncOn) await this.sync();
@@ -941,7 +1002,79 @@ class App {
             }
             section.append(gone);
         }
+        section.append(this.addRoomRow());
         return section;
+    }
+
+    /** Adding a room is rare, so it stays a quiet line until it is needed. */
+    private addRoomRow(): HTMLElement {
+        if (!this.addOpen) {
+            return el(
+                'p',
+                { class: 'add-line' },
+                el(
+                    'button',
+                    {
+                        class: 'back',
+                        onclick: () => {
+                            this.addOpen = true;
+                            this.notice = null;
+                            this.render();
+                        },
+                    },
+                    'Add a room',
+                ),
+            );
+        }
+        return el(
+            'div',
+            { class: 'add-room' },
+            el('h2', { class: 'section-title' }, 'Add a room'),
+            el('label', { class: 'label' }, 'Room'),
+            el('input', {
+                class: 'input',
+                type: 'text',
+                value: this.newRoom,
+                placeholder: 'Room 7',
+                maxlength: '40',
+                'data-focus': 'new-room',
+                oninput: (event: Event) => {
+                    this.newRoom = (event.target as HTMLInputElement).value;
+                },
+            }),
+            el('label', { class: 'label' }, 'Kind'),
+            el(
+                'select',
+                {
+                    class: 'input',
+                    value: this.newKind,
+                    'data-focus': 'new-kind',
+                    onchange: (event: Event) => {
+                        this.newKind = (event.target as HTMLSelectElement).value as ItemKind;
+                        this.render();
+                    },
+                },
+                el('option', { value: 'housekeeping' }, 'Housekeeping'),
+                el('option', { value: 'maintenance' }, 'Maintenance'),
+            ),
+            el(
+                'div',
+                { class: 'actions' },
+                el('button', { class: 'btn primary', onclick: () => void this.addRoom() }, 'Add room'),
+                el(
+                    'button',
+                    {
+                        class: 'btn ghost',
+                        onclick: () => {
+                            this.addOpen = false;
+                            this.newRoom = '';
+                            this.render();
+                        },
+                    },
+                    'Cancel',
+                ),
+            ),
+        );
     }
 
     /** Housekeeping moves rooms. Front desk moves maintenance tickets. Notes are open to both. */

@@ -37,7 +37,8 @@ phone A (no signal)      phone B (no signal)
 2. With signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same record.
-5. Removing a room is a change like any other. The row stays behind marked as gone, so a phone that was away learns about it on its next pull. A removal that would throw away a change made after that phone last looked is held as a decision on the room itself.
+5. A room can be added from the phone, as a change like any other: it goes through the outbox, so it works with no signal and lands exactly once. A room already on the day's list under the same name and kind is refused on the phone with a sentence rather than sent as a duplicate.
+6. Removing a room is a change like any other. The row stays behind marked as gone, so a phone that was away learns about it on its next pull. A removal that would throw away a change made after that phone last looked is held as a decision on the room itself.
 
 ## The sync model, and why it is not a CRDT
 
