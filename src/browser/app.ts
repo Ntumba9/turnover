@@ -1,4 +1,5 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
+import { duplicateOf } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
@@ -529,12 +530,7 @@ class App {
             return;
         }
         const serviceDate = this.local.list()[0]?.serviceDate ?? todayIso();
-        const clash = this.local
-            .list()
-            .some(
-                (item) =>
-                    item.room.toLowerCase() === room.toLowerCase() && item.kind === this.newKind && item.serviceDate === serviceDate,
-            );
+        const clash = duplicateOf(this.local.list(), { room, kind: this.newKind, serviceDate }) !== undefined;
         if (clash) {
             this.notice = `${room} is already on today's list as ${this.newKind === 'maintenance' ? 'a maintenance ticket' : 'housekeeping'}.`;
             this.render();
