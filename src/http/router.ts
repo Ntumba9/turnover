@@ -82,8 +82,12 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
     if (method === 'GET' && history) {
         // A removed room keeps its record: the row is still there, marked, and the
         // question "what happened to Room 6" is asked after it is gone.
-        const item = await db.query<{ id: string }>('SELECT id FROM work_item WHERE id = $1', [history[1]]);
+        const item = await db.query<{ id: string; room: string; kind: string; service_date: Date | string }>(
+            'SELECT id, room, kind, service_date FROM work_item WHERE id = $1',
+            [history[1]],
+        );
         if (item.rows.length === 0) throw new HttpError(404, 'no such item');
+        const anchor = item.rows[0]!;
         const before = query.get('before');
         const beforeSeq = before === null ? null : Number(before);
         if (beforeSeq !== null && (!Number.isInteger(beforeSeq) || beforeSeq <= 0)) {
@@ -99,11 +103,28 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
             device_id: string;
             at: Date | string;
         }>(
-            `SELECT seq, field, value, actor, device_id, at FROM change
-             WHERE item_id = $1 AND ($2::bigint IS NULL OR seq < $2)
-               AND ($4::text[] IS NULL OR field = ANY($4::text[]))
-             ORDER BY seq DESC LIMIT $3`,
-            [history[1], beforeSeq, limit + 1, fields],
+            // A room that is removed and put back the same day comes back as a new
+            // row with a new id, because that is what the phone sends. The manager
+            // still means the same room, so the record is read across both: same
+            // room, same kind, same day. A maintenance ticket on Room 9 stays its
+            // own record.
+            `SELECT c.seq, c.field, c.value, c.actor, c.device_id, c.at FROM change c
+             JOIN work_item i ON i.id = c.item_id
+             WHERE (c.item_id = $1 OR (i.room = $5 AND i.kind = $6 AND i.service_date = $7))
+               AND ($2::bigint IS NULL OR c.seq < $2)
+               AND ($4::text[] IS NULL OR c.field = ANY($4::text[]))
+             ORDER BY c.seq DESC LIMIT $3`,
+            [
+                history[1],
+                beforeSeq,
+                limit + 1,
+                fields,
+                anchor.room,
+                anchor.kind,
+                anchor.service_date instanceof Date
+                    ? anchor.service_date.toISOString().slice(0, 10)
+                    : String(anchor.service_date).slice(0, 10),
+            ],
         );
         const hasMore = rows.rows.length > limit;
         const page = hasMore ? rows.rows.slice(0, limit) : rows.rows;
