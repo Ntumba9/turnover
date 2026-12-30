@@ -1,6 +1,6 @@
 import { isUuid } from '../domain/fields.js';
 import type { Db } from '../db/types.js';
-import { seedSession } from '../demo/seed.js';
+import { resetSession, seedSession } from '../demo/seed.js';
 import { applyBatch } from '../sync/apply.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from '../sync/read.js';
 import type { SyncRequest } from '../sync/protocol.js';
@@ -83,6 +83,11 @@ export async function handleRequest(
 
     if (method === 'GET' && path === '/health') {
         return { status: 200, body: { ok: true, demo: options.demo === true, publicDemo: options.publicDemo === true } };
+    }
+
+    if (method === 'POST' && path === '/session/reset') {
+        if (options.publicDemo !== true) throw new HttpError(404, 'no such route');
+        return { status: 200, body: { seeded: await resetSession(db, session) } };
     }
 
     if (method === 'POST' && path === '/sync') {

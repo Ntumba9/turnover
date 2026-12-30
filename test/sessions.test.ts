@@ -121,3 +121,62 @@ test('a deployment that is not a public demo ignores the session header', async 
     const body = (await withHeader.json()) as ItemsBody;
     assert.deepEqual(body.items, [], 'a real deployment keeps one shared set of rooms');
 });
+
+test('a visitor can put their own rooms back, and only theirs', async (t) => {
+    const db = await freshDb();
+    const call = publicDemo(db);
+    t.after(async () => {
+        await db.close();
+    });
+
+    const alpha = await items(call, ALPHA);
+    const beta = await items(call, BETA);
+    const alphaRoom = alpha.items[0]!;
+    await call('/sync', {
+        method: 'POST',
+        headers: { ...ALPHA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+            deviceId: 'alpha-phone',
+            actor: 'Alpha',
+            ops: [
+                {
+                    type: 'set',
+                    opId: crypto.randomUUID(),
+                    itemId: alphaRoom.id,
+                    field: 'note',
+                    value: 'Alpha was here.',
+                    baseRev: alphaRoom.fields.note?.rev ?? 0,
+                },
+            ],
+            cursor: 0,
+        }),
+    });
+
+    const reset = await call('/session/reset', { method: 'POST', headers: ALPHA });
+    assert.equal(reset.status, 200);
+    assert.equal(((await reset.json()) as { seeded: number }).seeded, 7, 'seven fresh rooms');
+
+    const after = await items(call, ALPHA);
+    assert.equal(after.items.length, 7);
+    assert.ok(
+        after.items.every((item) => item.id !== alphaRoom.id),
+        'the rooms are new rows, not the old ones emptied',
+    );
+    assert.ok(
+        after.items.every((item) => item.fields.note?.value !== 'Alpha was here.'),
+        'the note is gone with them',
+    );
+
+    // Beta was not touched by alpha starting again.
+    const betaAfter = await items(call, BETA);
+    assert.deepEqual(
+        betaAfter.items.map((item) => item.id),
+        beta.items.map((item) => item.id),
+        "one visitor starting again leaves another's rooms alone",
+    );
+
+    // A deployment that is not a public demo has no such route.
+    const privateHandler = createFetchHandler({ db, demo: false });
+    const refused = await privateHandler(new Request('https://turnover.test/session/reset', { method: 'POST' }));
+    assert.equal(refused.status, 404);
+});

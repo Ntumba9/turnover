@@ -835,3 +835,13 @@ textarea.input {
         padding: 44px 24px 32px;
     }
 }
+
+/* Two quiet buttons on the way-in page: one line, a gap between them. */
+.demo-actions {
+    margin-top: 20px;
+    gap: 24px;
+}
+
+.demo-actions .ghost {
+    margin-top: 0;
+}

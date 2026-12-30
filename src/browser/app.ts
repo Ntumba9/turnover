@@ -1347,6 +1347,7 @@ class App {
 class Launcher {
     private readonly api = new Api('');
     private demo = false;
+    private publicDemo = false;
     private notice: string | null = null;
 
     constructor(private readonly root: HTMLElement) {}
@@ -1355,8 +1356,11 @@ class Launcher {
         try {
             const health = await this.api.health();
             this.demo = health.demo === true;
+            this.publicDemo = health.publicDemo === true;
+            if (this.publicDemo) await joinVisitorSession(this.api);
         } catch {
             this.demo = false;
+            this.publicDemo = false;
         }
         this.render();
     }
@@ -1367,6 +1371,29 @@ class Launcher {
             this.notice = 'Demo data reset. Reload both phones.';
         } catch (error) {
             this.notice = `Could not reset: ${describe(error)}`;
+        }
+        this.render();
+    }
+
+    /**
+     * A visitor's own rooms, put back to how they started. The phones keep a copy
+     * of the rooms on this machine, so that copy goes too, otherwise a phone would
+     * show the old rooms until it happened to sync.
+     */
+    private async startAgain(): Promise<void> {
+        try {
+            await this.api.resetSession();
+            for (const device of Object.values(DEVICES)) {
+                await new Promise<void>((resolve) => {
+                    const request = indexedDB.deleteDatabase(`turnover-${device.id}`);
+                    request.onsuccess = () => resolve();
+                    request.onerror = () => resolve();
+                    request.onblocked = () => resolve();
+                });
+            }
+            this.notice = 'Your rooms are back to how they started. Reload the phones.';
+        } catch (error) {
+            this.notice = `Could not start again: ${describe(error)}`;
         }
         this.render();
     }
@@ -1392,14 +1419,23 @@ class Launcher {
                     el('a', { class: 'btn primary', href: '/?device=housekeeping', target: '_blank', rel: 'noreferrer' }, 'Open the housekeeping phone'),
                     el('a', { class: 'btn secondary', href: '/?device=front-desk', target: '_blank', rel: 'noreferrer' }, 'Open the front desk phone'),
                 ),
-                this.demo ? el('button', { class: 'ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
+                this.demo || this.publicDemo
+                    ? el(
+                          'div',
+                          { class: 'actions demo-actions' },
+                          this.demo ? el('button', { class: 'ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
+                          this.publicDemo
+                              ? el('button', { class: 'ghost', onclick: () => void this.startAgain() }, 'Start again with fresh rooms')
+                              : null,
+                      )
+                    : null,
                 this.notice ? el('p', { class: 'notice' }, this.notice) : null,
                 el(
                     'p',
                     { class: 'fine' },
                     this.demo
                         ? 'Rooms, names and notes are fictional. Nothing leaves this machine.'
-                        : 'Rooms, names and notes are fictional. This demo saves to one shared database, so anyone with the link sees the same rooms.',
+                        : 'Rooms, names and notes are fictional. This is a public demo: this browser gets its own copy of the rooms, and so does everyone else who opens the link.',
                 ),
             ),
         );

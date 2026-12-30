@@ -187,6 +187,11 @@ export class Api {
     resetDemo(): Promise<{ seeded: number }> {
         return this.call<{ seeded: number }>('/demo/reset', { method: 'POST' });
     }
+
+    /** Puts this visitor's own rooms back to how they started. Public demo only. */
+    resetSession(): Promise<{ seeded: number }> {
+        return this.call<{ seeded: number }>('/session/reset', { method: 'POST' });
+    }
 }
 
 /**

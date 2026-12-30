@@ -154,6 +154,21 @@ export async function seedDemo(db: Db): Promise<number> {
     return insertDemo(db);
 }
 
+/**
+ * Puts one visitor's rooms back to how they started. Only that set is touched:
+ * the change sequence keeps running, so a phone that is open elsewhere is not
+ * confused about which changes it has seen.
+ */
+export async function resetSession(db: Db, session: string): Promise<number> {
+    if (session === 'shared') return resetDemo(db);
+    await db.transaction(async (tx) => {
+        await tx.query('DELETE FROM conflict WHERE session_id = $1', [session]);
+        await tx.query('DELETE FROM change WHERE session_id = $1', [session]);
+        await tx.query('DELETE FROM work_item WHERE session_id = $1', [session]);
+    });
+    return insertSession(db, session);
+}
+
 /** Wipes the demo tables and seeds again, keeping the change sequence running so phones stay in step. */
 export async function resetDemo(db: Db): Promise<number> {
     await db.transaction(async (tx) => {
