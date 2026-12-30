@@ -124,6 +124,22 @@ check('it links back to the board', contains($historyPage, 'Back to the board'))
 check('a page with more behind it offers the way back', contains(board_history_page('11111111-1111-4111-8111-111111111104', $entries, true, null, $config, $zone, new DateTimeImmutable('now')), 'Show earlier'));
 check('an unreachable server says so on this page too', contains(board_history_page('11111111-1111-4111-8111-111111111104', null, false, 'connection refused', $config, $zone, new DateTimeImmutable('now')), 'cannot be read right now'));
 
+echo "\nthe shift\n";
+$shift = [
+    'changes' => [
+        ['seq' => 12, 'itemId' => 'a', 'room' => 'Room 4', 'field' => 'status', 'value' => 'cleaning', 'actor' => 'Nomsa', 'at' => '2026-12-30T07:20:00.000Z'],
+        ['seq' => 11, 'itemId' => 'b', 'room' => 'Room 6', 'field' => 'record', 'value' => ['deleted' => true, 'room' => 'Room 6'], 'actor' => 'Thabo', 'at' => '2026-12-30T07:10:00.000Z'],
+    ],
+    'counts' => ['status' => 1, 'record' => 1],
+];
+$shiftPage = board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('now'), 'all', 12);
+check('the shift page lists what changed, with the room', contains($shiftPage, 'Room 4') && contains($shiftPage, 'Nomsa moved the status to Cleaning'));
+check('it says how much happened', contains($shiftPage, '2 changes. 1 status move. 1 removal.'));
+check('a removal is on the shift too', contains($shiftPage, 'Thabo removed the room'));
+check('a room on the shift links to its record', contains($shiftPage, 'history.php?id=a'));
+check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
+check('an unreachable server says so on the shift page', contains(board_shift_page(null, 'connection refused', $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'the shift cannot be read right now'));
+
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused');
 check('says the server is not answering', contains($stale, 'The server is not answering'));

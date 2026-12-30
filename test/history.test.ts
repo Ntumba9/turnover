@@ -143,3 +143,102 @@ test('history for a room that is not there is a 404, not an empty list', async (
     const response = await fetch(`${server.url}/items/${crypto.randomUUID()}/history`);
     assert.equal(response.status, 404);
 });
+
+test('the decisions filter leaves only the moves that were decisions', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [
+            {
+                type: 'create',
+                opId: crypto.randomUUID(),
+                itemId,
+                kind: 'housekeeping',
+                room: 'Room 2',
+                serviceDate: '2026-12-30',
+                fields: { status: 'dirty', note: 'Quiet room' },
+            },
+        ],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'status', value: 'cleaning', baseRev: 1 }],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'note', value: 'Carpet again', baseRev: 1 }],
+    });
+
+    const all = await fetch(`${server.url}/items/${itemId}/history`);
+    const allBody = (await all.json()) as { history: { field: string }[] };
+    assert.ok(allBody.history.some((entry) => entry.field === 'note'));
+
+    const decisions = await fetch(`${server.url}/items/${itemId}/history?fields=status,record`);
+    const decisionsBody = (await decisions.json()) as { history: { field: string }[] };
+    assert.deepEqual([...new Set(decisionsBody.history.map((entry) => entry.field))], ['status']);
+
+    const wrong = await fetch(`${server.url}/items/${itemId}/history?fields=colour`);
+    assert.equal(wrong.status, 400, 'an unknown field is a mistake, not an empty answer');
+});
+
+test('the shift reads every change in a window with the room it belongs to', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [
+            {
+                type: 'create',
+                opId: crypto.randomUUID(),
+                itemId,
+                kind: 'housekeeping',
+                room: 'Room 7',
+                serviceDate: '2026-12-30',
+                fields: { status: 'dirty' },
+            },
+        ],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'status', value: 'cleaning', baseRev: 1 }],
+    });
+
+    const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const to = new Date(Date.now() + 60 * 1000).toISOString();
+    const response = await fetch(`${server.url}/shift?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as {
+        changes: { room: string; field: string; actor: string }[];
+        counts: Record<string, number>;
+    };
+    assert.ok(body.changes.length >= 2);
+    assert.ok(body.changes.every((change) => change.room === 'Room 7'), 'each change carries its room');
+    assert.equal(body.counts.status, 2, 'the first status and the move to cleaning');
+
+    const decisions = await fetch(
+        `${server.url}/shift?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&fields=status,record`,
+    );
+    const decisionsBody = (await decisions.json()) as { changes: { field: string }[] };
+    assert.ok(decisionsBody.changes.every((change) => ['status', 'record'].includes(change.field)));
+
+    const backwards = await fetch(`${server.url}/shift?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}`);
+    assert.equal(backwards.status, 400, 'a window that runs backwards is refused');
+});

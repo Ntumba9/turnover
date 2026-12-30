@@ -16,6 +16,15 @@ $zone = new DateTimeZone((string) $config['timezone']);
 $now = new DateTimeImmutable('now', $zone);
 $id = (string) ($_GET['id'] ?? '');
 $before = isset($_GET['before']) ? (int) $_GET['before'] : null;
+$only = ($_GET['only'] ?? '') === 'decisions' ? 'decisions' : 'all';
+$query = [];
+if ($before) {
+    $query['before'] = (string) $before;
+}
+if ($only === 'decisions') {
+    $query['fields'] = 'status,record';
+}
+$suffix = $query === [] ? '' : '?' . http_build_query($query);
 
 if (!preg_match('/^[0-9a-f-]{36}$/i', $id)) {
     http_response_code(400);
@@ -34,7 +43,7 @@ try {
     // A removed room has no entry in the item list; its name comes from the removal row.
 }
 try {
-    $answer = board_get(rtrim((string) $config['api'], '/') . '/items/' . $id . '/history' . ($before ? '?before=' . $before : ''), (float) $config['timeout']);
+    $answer = board_get(rtrim((string) $config['api'], '/') . '/items/' . $id . '/history' . $suffix, (float) $config['timeout']);
     $history = is_array($answer['history'] ?? null) ? $answer['history'] : [];
     $hasMore = (bool) ($answer['hasMore'] ?? false);
 } catch (BoardUnreachable $caught) {
@@ -43,4 +52,4 @@ try {
 
 header('content-type: text/html; charset=utf-8');
 header('cache-control: no-store');
-echo board_history_page($id, $history, $hasMore ?? false, $error, $config, $zone, $now, $room);
+echo board_history_page($id, $history, $hasMore ?? false, $error, $config, $zone, $now, $room, $only);

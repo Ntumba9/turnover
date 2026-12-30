@@ -293,3 +293,14 @@ body {
     text-decoration: none;
     font-weight: 500;
 }
+
+/* A room on the shift is a link, but the page should not read as a field of green. */
+.timeline .what a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+}
+
+.timeline .what a:hover {
+    border-bottom-color: var(--ink);
+}

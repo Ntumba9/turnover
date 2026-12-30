@@ -173,6 +173,7 @@ class App {
     private readonly historyMore = new Map<string, boolean>();
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
+    private historyOnly: 'all' | 'decisions' = 'all';
     private panelOpen = false;
     private lastSync: string | null = null;
     private syncError: string | null = null;
@@ -280,6 +281,7 @@ class App {
             removed: [...this.removed.entries()],
             historyMore: [...this.historyMore.entries()],
             histories: [...this.histories.entries()].map(([id, entries]) => [id, entries.length]),
+            historyOnly: this.historyOnly,
             syncOn: this.syncOn,
             error: this.syncError,
             retryIn: this.retryAt === null ? 0 : Math.max(0, Math.ceil((this.retryAt - Date.now()) / 1000)),
@@ -521,7 +523,10 @@ class App {
     /** The change stream is the record of who changed what, so it is read back rather than rebuilt. */
     private async loadHistory(itemId: string, before?: number): Promise<void> {
         try {
-            const page = await this.api.history(itemId, before);
+            const page = await this.api.history(itemId, {
+                before,
+                fields: this.historyOnly === 'decisions' ? 'status,record' : undefined,
+            });
             const earlier = before === undefined ? [] : this.histories.get(itemId) ?? [];
             this.histories.set(itemId, [...earlier, ...page.history]);
             this.historyMore.set(itemId, page.hasMore);
@@ -530,6 +535,31 @@ class App {
             return;
         }
         if (this.selected === itemId || this.removedOpen === itemId) this.render();
+    }
+
+    /** Two views of the same record: everything, or only the moves that were decisions. */
+    private historyToggle(): HTMLElement {
+        const option = (value: 'all' | 'decisions', label: string) =>
+            el(
+                'button',
+                {
+                    class: `chip ${this.historyOnly === value ? 'on' : ''}`,
+                    'data-focus': `history-${value}`,
+                    onclick: () => {
+                        if (this.historyOnly === value) return;
+                        this.historyOnly = value;
+                        const id = this.selected ?? this.removedOpen;
+                        if (id !== null) {
+                            this.histories.delete(id);
+                            this.historyMore.delete(id);
+                            void this.loadHistory(id);
+                        }
+                        this.render();
+                    },
+                },
+                label,
+            );
+        return el('div', { class: 'chips' }, option('all', 'Everything'), option('decisions', 'Decisions'));
     }
 
     private historyList(itemId: string): HTMLElement | '' {
@@ -811,8 +841,9 @@ class App {
                 entry ? `${entry.actor} removed it at ${clock(entry.at)}. Nothing here can be changed.` : 'This room is gone.',
             ),
         );
+        section.append(el('h3', { class: 'label' }, 'What happened'), this.historyToggle());
         const history = this.historyList(itemId);
-        if (history !== '') section.append(el('h3', { class: 'label' }, 'What happened'), history);
+        if (history !== '') section.append(history);
         return section;
     }
 
@@ -1092,10 +1123,10 @@ class App {
             );
         }
 
+        section.append(el('h3', { class: 'label' }, 'History'), this.historyToggle());
         const history = this.historyList(item.id);
-        if (history !== '') {
-            section.append(el('h3', { class: 'label' }, 'History'), history);
-        }
+        if (history !== '') section.append(history);
+        else if (this.histories.has(item.id)) section.append(el('p', { class: 'fine' }, 'No decisions yet.'));
 
         section.append(
             el('h3', { class: 'label' }, 'Remove'),

@@ -439,6 +439,29 @@ body {
     font-weight: 400;
 }
 
+.chips {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 4px;
+}
+
+.chip {
+    border: 1px solid var(--line);
+    background: none;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--second);
+    cursor: pointer;
+}
+
+.chip.on {
+    border-color: var(--ink);
+    color: var(--ink);
+    font-weight: 500;
+}
+
 .history {
     margin: 0;
     padding: 0;

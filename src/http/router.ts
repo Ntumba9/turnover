@@ -70,6 +70,10 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
         return { status: 200, body: await pullChanges(db, cursor, limit) };
     }
 
+    if (method === 'GET' && path === '/shift') {
+        return { status: 200, body: await shiftHistory(db, query) };
+    }
+
     if (method === 'GET' && path === '/items') {
         return { status: 200, body: { items: await listItems(db) } };
     }
@@ -86,6 +90,7 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
             throw new HttpError(400, 'before must be a positive change number');
         }
         const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
+        const fields = parseFields(query.get('fields'));
         const rows = await db.query<{
             seq: string;
             field: string;
@@ -96,8 +101,9 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
         }>(
             `SELECT seq, field, value, actor, device_id, at FROM change
              WHERE item_id = $1 AND ($2::bigint IS NULL OR seq < $2)
+               AND ($4::text[] IS NULL OR field = ANY($4::text[]))
              ORDER BY seq DESC LIMIT $3`,
-            [history[1], beforeSeq, limit + 1],
+            [history[1], beforeSeq, limit + 1, fields],
         );
         const hasMore = rows.rows.length > limit;
         const page = hasMore ? rows.rows.slice(0, limit) : rows.rows;
@@ -232,4 +238,90 @@ async function savePhoto(db: Db, body: unknown): Promise<{ photoId: string; url:
         [photoId, input.itemId, input.mime, width, height, bytes.byteLength, bytes, input.actor, input.deviceId],
     );
     return { photoId, url: `/photos/${photoId}`, duplicate: inserted.rowCount === 0 };
+}
+
+/** The fields a caller may ask for. Anything else is a mistake worth saying out loud. */
+const KNOWN_FIELDS = ['status', 'assignee', 'priority', 'note', 'photo', 'record'];
+
+function parseFields(raw: string | null): string[] | null {
+    if (raw === null || raw.trim() === '') return null;
+    const fields = raw
+        .split(',')
+        .map((field) => field.trim())
+        .filter((field) => field.length > 0);
+    if (fields.length === 0) return null;
+    for (const field of fields) {
+        if (!KNOWN_FIELDS.includes(field)) throw new HttpError(400, `unknown field ${field}`);
+    }
+    return fields;
+}
+
+/**
+ * The whole property for a window of time: every change, with the room it belongs
+ * to. This is the manager's question ("what happened this shift"), which no single
+ * room's history answers.
+ */
+async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
+    from: string;
+    to: string;
+    changes: {
+        seq: number;
+        itemId: string;
+        room: string;
+        kind: string;
+        field: string;
+        value: unknown;
+        actor: string;
+        at: string;
+    }[];
+    counts: Record<string, number>;
+}> {
+    const to = parseInstant(query.get('to'), new Date());
+    const from = parseInstant(query.get('from'), new Date(to.getTime() - 12 * 60 * 60 * 1000));
+    if (from.getTime() >= to.getTime()) throw new HttpError(400, 'from must be before to');
+    const fields = parseFields(query.get('fields'));
+
+    const rows = await db.query<{
+        seq: string;
+        item_id: string;
+        room: string;
+        kind: string;
+        field: string;
+        value: unknown;
+        actor: string;
+        at: Date | string;
+    }>(
+        `SELECT c.seq, c.item_id, i.room, i.kind, c.field, c.value, c.actor, c.at
+         FROM change c JOIN work_item i ON i.id = c.item_id
+         WHERE c.at >= $1 AND c.at < $2
+           AND ($3::text[] IS NULL OR c.field = ANY($3::text[]))
+         ORDER BY c.seq DESC LIMIT 500`,
+        [from.toISOString(), to.toISOString(), fields],
+    );
+
+    const counts: Record<string, number> = {};
+    for (const row of rows.rows) counts[row.field] = (counts[row.field] ?? 0) + 1;
+
+    return {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        changes: rows.rows.map((row) => ({
+            seq: Number(row.seq),
+            itemId: row.item_id,
+            room: row.room,
+            kind: row.kind,
+            field: row.field,
+            value: row.value,
+            actor: row.actor,
+            at: new Date(row.at).toISOString(),
+        })),
+        counts,
+    };
+}
+
+function parseInstant(raw: string | null, fallback: Date): Date {
+    if (raw === null || raw === '') return fallback;
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) throw new HttpError(400, 'that is not a time');
+    return parsed;
 }

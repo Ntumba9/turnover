@@ -217,7 +217,7 @@ function board_page(?array $state, array $config, DateTimeZone $zone, ?string $s
 
     $html[] = '<header class="head">';
     $html[] = '<div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>Turnover</h1></div>';
-    $html[] = '<p class="stamp">' . ($updated !== '' ? 'Updated ' . e($updated) : 'Not updated yet') . '</p>';
+    $html[] = '<p class="stamp"><a class="back" href="shift.php">The shift</a> &nbsp; ' . ($updated !== '' ? 'Updated ' . e($updated) : 'Not updated yet') . '</p>';
     $html[] = '</header>';
 
     if ($staleAt !== null) {
@@ -316,6 +316,7 @@ function board_history_page(
     DateTimeZone $zone,
     DateTimeImmutable $now,
     ?string $roomName = null,
+    string $only = 'all',
 ): string {
     $title = (string) ($config['title'] ?? '');
     $room = $roomName !== null && $roomName !== '' ? $roomName : null;
@@ -334,6 +335,7 @@ function board_history_page(
     $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
     $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>' . e($room ?? 'Room') . '</h1></div>';
     $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
+    $html[] = '<p class="quiet"><a class="back" href="history.php?id=' . e($id) . '&amp;only=all">Everything</a> &nbsp; <a class="back" href="history.php?id=' . e($id) . '&amp;only=decisions">Decisions and removals only</a></p>';
 
     if ($error !== null) {
         $html[] = '<p class="banner">The server is not answering, so this record cannot be read right now.</p>';
@@ -361,9 +363,80 @@ function board_history_page(
     $html[] = '</ul>';
     if ($hasMore) {
         $last = end($history);
-        $html[] = '<p class="quiet"><a class="back" href="history.php?id=' . e($id) . '&amp;before=' . (int) ($last['seq'] ?? 0) . '">Show earlier</a></p>';
+        $html[] = '<p class="quiet"><a class="back" href="history.php?id=' . e($id) . '&amp;before=' . (int) ($last['seq'] ?? 0) . ($only === 'decisions' ? '&amp;only=decisions' : '') . '">Show earlier</a></p>';
     }
     $html[] = '</main></body></html>';
 
     return implode("\n", $html);
+}
+
+/** The shift page: every change in the window, with the room it belongs to. */
+function board_shift_page(
+    ?array $shift,
+    ?string $error,
+    array $config,
+    DateTimeZone $zone,
+    DateTimeImmutable $now,
+    string $only,
+    int $hours,
+): string {
+    $title = (string) ($config['title'] ?? '');
+    $html = [];
+    $html[] = '<!doctype html><html lang="en"><head><meta charset="utf-8">';
+    $html[] = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    $html[] = '<meta http-equiv="refresh" content="' . (int) ($config['refresh'] ?? 60) . '">';
+    $html[] = '<title>The shift</title>';
+    $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
+    $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>The last ' . (int) $hours . ' hours</h1></div>';
+    $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
+    $html[] = '<p class="quiet"><a class="back" href="shift.php?hours=' . (int) $hours . '&amp;only=all">Everything</a> &nbsp; <a class="back" href="shift.php?hours=' . (int) $hours . '&amp;only=decisions">Decisions and removals only</a></p>';
+
+    if ($error !== null) {
+        $html[] = '<p class="banner">The server is not answering, so the shift cannot be read right now.</p>';
+        $html[] = '<p class="reason">' . e($error) . '</p>';
+        $html[] = '</main></body></html>';
+
+        return implode("\n", $html);
+    }
+
+    $changes = is_array($shift['changes'] ?? null) ? $shift['changes'] : [];
+    $counts = is_array($shift['counts'] ?? null) ? $shift['counts'] : [];
+    if ($changes === []) {
+        $html[] = '<p class="quiet">Nothing changed in the last ' . (int) $hours . ' hours.</p>';
+        $html[] = '</main></body></html>';
+
+        return implode("\n", $html);
+    }
+
+    $html[] = '<p class="summary">' . e(board_shift_summary($counts, $only)) . '</p>';
+    $html[] = '<ul class="timeline">';
+    foreach ($changes as $change) {
+        if (!is_array($change)) {
+            continue;
+        }
+        $html[] = '<li><span class="when">' . e(board_clock((string) ($change['at'] ?? ''), $zone)) . '</span>';
+        $html[] = '<span class="what"><a class="back" href="history.php?id=' . e((string) ($change['itemId'] ?? '')) . '">' . e((string) ($change['room'] ?? 'A room')) . '</a> ';
+        $html[] = e((string) ($change['actor'] ?? 'somebody')) . ' ' . e(board_change_line($change)) . '</span></li>';
+    }
+    $html[] = '</ul>';
+    $html[] = '</main></body></html>';
+
+    return implode("\n", $html);
+}
+
+function board_shift_summary(array $counts, string $only): string
+{
+    $total = array_sum($counts);
+    $parts = [sprintf('%d %s', $total, $total === 1 ? 'change' : 'changes')];
+    if (($counts['status'] ?? 0) > 0) {
+        $parts[] = sprintf('%d status %s', $counts['status'], $counts['status'] === 1 ? 'move' : 'moves');
+    }
+    if (($counts['record'] ?? 0) > 0) {
+        $parts[] = sprintf('%d %s', $counts['record'], $counts['record'] === 1 ? 'removal' : 'removals');
+    }
+    if ($only === 'decisions') {
+        $parts[] = 'Decisions only';
+    }
+
+    return implode('. ', $parts) . '.';
 }
