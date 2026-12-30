@@ -275,6 +275,7 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
         at: string;
     }[];
     counts: Record<string, number>;
+    lastChangeAt: string | null;
 }> {
     const to = parseInstant(query.get('to'), new Date());
     const from = parseInstant(query.get('from'), new Date(to.getTime() - 12 * 60 * 60 * 1000));
@@ -302,6 +303,16 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
     const counts: Record<string, number> = {};
     for (const row of rows.rows) counts[row.field] = (counts[row.field] ?? 0) + 1;
 
+    // An empty window is a fair answer, but a board that only says "nothing"
+    // leaves the manager guessing whether the property is quiet or the page is
+    // broken. The newest change before the window settles it.
+    const last = await db.query<{ at: Date | string | null }>(
+        `SELECT max(c.at) AS at FROM change c
+         WHERE c.at < $1 AND ($2::text[] IS NULL OR c.field = ANY($2::text[]))`,
+        [to.toISOString(), fields],
+    );
+    const newest = last.rows[0]?.at ?? null;
+
     return {
         from: from.toISOString(),
         to: to.toISOString(),
@@ -316,6 +327,7 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
             at: new Date(row.at).toISOString(),
         })),
         counts,
+        lastChangeAt: newest === null ? null : new Date(newest).toISOString(),
     };
 }
 

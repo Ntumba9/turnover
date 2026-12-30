@@ -242,3 +242,69 @@ test('the shift reads every change in a window with the room it belongs to', asy
     const backwards = await fetch(`${server.url}/shift?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}`);
     assert.equal(backwards.status, 400, 'a window that runs backwards is refused');
 });
+
+test('an empty shift says when the property last changed', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [
+            {
+                type: 'create',
+                opId: crypto.randomUUID(),
+                itemId,
+                kind: 'housekeeping',
+                room: 'Room 8',
+                serviceDate: '2026-12-30',
+                fields: { status: 'dirty', note: 'Towel run.' },
+            },
+        ],
+    });
+    // A decision and a note edit, both aged so a window can sit after them. A board
+    // opened on a quiet morning should learn when the property was last touched.
+    const decided = new Date(Date.now() - 30 * 60 * 60 * 1000);
+    const noted = new Date(Date.now() - 26 * 60 * 60 * 1000);
+    await db.query(
+        `UPDATE change SET at = CASE field WHEN 'status' THEN $2::timestamptz ELSE $3::timestamptz END
+         WHERE item_id = $1`,
+        [itemId, decided.toISOString(), noted.toISOString()],
+    );
+
+    const from = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
+    const to = new Date().toISOString();
+    const response = await fetch(`${server.url}/shift?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { changes: unknown[]; lastChangeAt: string | null };
+    assert.deepEqual(body.changes, []);
+    assert.equal(
+        body.lastChangeAt,
+        noted.toISOString(),
+        'the newest change outside the window is reported, so the board can point at it',
+    );
+
+    // Under the decisions filter the pointer is the last decision, not the last note
+    // edit, so it lands on a window the filter will actually show something in.
+    const decisions = await fetch(
+        `${server.url}/shift?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&fields=status,record`,
+    );
+    const decisionsBody = (await decisions.json()) as { lastChangeAt: string | null };
+    assert.equal(decisionsBody.lastChangeAt, decided.toISOString(), 'a note edit is not the last decision');
+
+    // A database where nothing has ever happened has nothing to point at.
+    const emptyDb = await freshDb();
+    const emptyServer = await startServer(emptyDb, 0);
+    t.after(async () => {
+        await emptyServer.close();
+        await emptyDb.close();
+    });
+    const quiet = await fetch(`${emptyServer.url}/shift`);
+    const quietBody = (await quiet.json()) as { lastChangeAt: string | null };
+    assert.equal(quietBody.lastChangeAt, null);
+});

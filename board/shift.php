@@ -18,7 +18,16 @@ $only = ($_GET['only'] ?? '') === 'decisions' ? 'decisions' : 'all';
 $hours = max(1, min(48, (int) ($_GET['hours'] ?? 12)));
 
 $to = $now;
-$from = $now->sub(new DateInterval('PT' . $hours . 'H'));
+if (isset($_GET['to']) && $_GET['to'] !== '') {
+    try {
+        $asked = new DateTimeImmutable((string) $_GET['to'], $zone);
+        // A window that starts in the future has nothing to show, so it is not offered.
+        $to = $asked > $now ? $now : $asked;
+    } catch (Exception) {
+        $to = $now;
+    }
+}
+$from = $to->sub(new DateInterval('PT' . $hours . 'H'));
 $query = '?from=' . rawurlencode($from->format(DATE_ATOM)) . '&to=' . rawurlencode($to->format(DATE_ATOM));
 if ($only === 'decisions') {
     $query .= '&fields=status,record';
@@ -34,4 +43,4 @@ try {
 
 header('content-type: text/html; charset=utf-8');
 header('cache-control: no-store');
-echo board_shift_page($shift, $error, $config, $zone, $now, $only, $hours);
+echo board_shift_page($shift, $error, $config, $zone, $now, $only, $hours, $to);

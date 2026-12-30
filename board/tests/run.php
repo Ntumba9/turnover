@@ -140,6 +140,21 @@ check('a room on the shift links to its record', contains($shiftPage, 'history.p
 check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
 check('an unreachable server says so on the shift page', contains(board_shift_page(null, 'connection refused', $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'the shift cannot be read right now'));
 
+$quiet = board_shift_page(
+    ['changes' => [], 'counts' => [], 'lastChangeAt' => '2026-12-28T10:38:00.000Z'],
+    null,
+    $config,
+    $zone,
+    new DateTimeImmutable('2026-12-30T09:00:00+02:00'),
+    'all',
+    12,
+);
+check('a quiet shift says when the property was last touched', contains($quiet, 'The last change was 28 December at 12:38'));
+check('and offers to show that shift', contains($quiet, 'Show that shift'));
+check('the shift can be walked back a window at a time', contains($shiftPage, 'The 12 hours before'));
+check('a window that ended in the past offers the one after it', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'The 12 hours after'));
+check('the filter keeps the window it was on', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'decisions', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'only=decisions'));
+
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused');
 check('says the server is not answering', contains($stale, 'The server is not answering'));

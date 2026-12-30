@@ -57,6 +57,26 @@ function board_clock(string $iso, DateTimeZone $zone): string
     }
 }
 
+/**
+ * A time placed in the day, because a shift that ended two days ago should say so
+ * rather than show a clock time that reads as today.
+ */
+function board_moment(DateTimeImmutable $at, DateTimeZone $zone, DateTimeImmutable $now): string
+{
+    $at = $at->setTimezone($zone);
+    $today = $now->setTimezone($zone)->format('Y-m-d');
+    $yesterday = $now->setTimezone($zone)->sub(new DateInterval('P1D'))->format('Y-m-d');
+    $day = $at->format('Y-m-d');
+    if ($day === $today) {
+        return 'today at ' . $at->format('H:i');
+    }
+    if ($day === $yesterday) {
+        return 'yesterday at ' . $at->format('H:i');
+    }
+
+    return $at->format('j F') . ' at ' . $at->format('H:i');
+}
+
 function board_value(mixed $value): string
 {
     if ($value === null) {
@@ -379,6 +399,7 @@ function board_shift_page(
     DateTimeImmutable $now,
     string $only,
     int $hours,
+    ?DateTimeImmutable $to = null,
 ): string {
     $title = (string) ($config['title'] ?? '');
     $html = [];
@@ -389,7 +410,14 @@ function board_shift_page(
     $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
     $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>The last ' . (int) $hours . ' hours</h1></div>';
     $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
-    $html[] = '<p class="quiet"><a class="back" href="shift.php?hours=' . (int) $hours . '&amp;only=all">Everything</a> &nbsp; <a class="back" href="shift.php?hours=' . (int) $hours . '&amp;only=decisions">Decisions and removals only</a></p>';
+    $at = $to === null ? $now : $to;
+    $at = $at->setTimezone($zone);
+    $later = $at->add(new DateInterval('PT' . (int) $hours . 'H'));
+    $earlier = $at->sub(new DateInterval('PT' . (int) $hours . 'H'));
+    $link = static function (DateTimeImmutable $instant, string $only, int $hours): string {
+        return 'shift.php?to=' . rawurlencode($instant->format(DATE_ATOM)) . '&amp;hours=' . (int) $hours . '&amp;only=' . $only;
+    };
+    $html[] = '<p class="quiet"><a class="back" href="' . e($link($at, 'all', $hours)) . '">Everything</a> &nbsp; <a class="back" href="' . e($link($at, 'decisions', $hours)) . '">Decisions and removals only</a></p>';
 
     if ($error !== null) {
         $html[] = '<p class="banner">The server is not answering, so the shift cannot be read right now.</p>';
@@ -403,6 +431,17 @@ function board_shift_page(
     $counts = is_array($shift['counts'] ?? null) ? $shift['counts'] : [];
     if ($changes === []) {
         $html[] = '<p class="quiet">Nothing changed in the last ' . (int) $hours . ' hours.</p>';
+        $lastChangeAt = isset($shift['lastChangeAt']) ? (string) $shift['lastChangeAt'] : '';
+        if ($lastChangeAt !== '') {
+            try {
+                $last = (new DateTimeImmutable($lastChangeAt))->setTimezone($zone);
+                $html[] = '<p class="quiet">The last change was ' . e(board_moment($last, $zone, $now)) . '. ';
+                $html[] = '<a class="back" href="' . e($link($last->add(new DateInterval('PT1M')), $only, $hours)) . '">Show that shift</a></p>';
+            } catch (Exception) {
+                // An unreadable timestamp is not worth a broken page.
+            }
+        }
+        $html[] = '<p class="quiet"><a class="back" href="' . e($link($earlier, $only, $hours)) . '">The ' . (int) $hours . ' hours before</a></p>';
         $html[] = '</main></body></html>';
 
         return implode("\n", $html);
@@ -419,6 +458,11 @@ function board_shift_page(
         $html[] = e((string) ($change['actor'] ?? 'somebody')) . ' ' . e(board_change_line($change)) . '</span></li>';
     }
     $html[] = '</ul>';
+    $html[] = '<p class="quiet"><a class="back" href="' . e($link($earlier, $only, $hours)) . '">The ' . (int) $hours . ' hours before</a>';
+    if ($later < $now) {
+        $html[] = ' &nbsp; <a class="back" href="' . e($link($later, $only, $hours)) . '">The ' . (int) $hours . ' hours after</a>';
+    }
+    $html[] = '</p>';
     $html[] = '</main></body></html>';
 
     return implode("\n", $html);
