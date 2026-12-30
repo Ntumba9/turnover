@@ -3,7 +3,8 @@
 // Copy to config.php on the host. Nothing here is secret: the board only reads.
 return [
     'api' => 'https://turnover-alpha.vercel.app',
-    'title' => 'KwaNomzi',
+    // The name on the board. This is the demo's fictional lodge; put the real one here.
+    'title' => 'Your Lodge',
     'refresh' => 60,
     'timeout' => 5.0,
     'timezone' => 'Africa/Johannesburg',

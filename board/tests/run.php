@@ -34,7 +34,7 @@ function contains(string $haystack, string $needle): bool
 }
 
 $zone = new DateTimeZone('Africa/Johannesburg');
-$config = ['title' => 'KwaNomzi', 'refresh' => 60];
+$config = ['title' => 'Test Lodge', 'refresh' => 60];
 
 function room(string $id, string $name, string $state, string $assignee = '', string $note = ''): array
 {
@@ -75,7 +75,7 @@ $state = [
 
 echo "the board\n";
 $page = board_page($state, $config, $zone, null, null);
-check('shows the lodge name from the config', contains($page, 'KwaNomzi'));
+check('shows the lodge name from the config', contains($page, 'Test Lodge'));
 check('says when it was updated', contains($page, 'Updated 09:42'));
 check('counts the rooms and the dirty ones', contains($page, '4 rooms. 2 dirty. 1 being cleaned. 1 needs a decision.'));
 check('names every room', contains($page, 'Room 1') && contains($page, 'Room 4') && contains($page, 'Room 6'));
