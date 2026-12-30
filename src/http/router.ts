@@ -1,5 +1,6 @@
 import { isUuid } from '../domain/fields.js';
 import type { Db } from '../db/types.js';
+import { seedSession } from '../demo/seed.js';
 import { applyBatch } from '../sync/apply.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from '../sync/read.js';
 import type { SyncRequest } from '../sync/protocol.js';
@@ -10,6 +11,8 @@ export interface RouteRequest {
     path: string;
     query: URLSearchParams;
     body: unknown;
+    /** Which set of rooms this request is about. The shared board's set unless a demo visitor has their own. */
+    session?: string;
 }
 
 export interface RouteResponse {
@@ -52,22 +55,45 @@ export function parseSyncRequest(body: unknown): SyncRequest {
  * the same function behind the Node server on a laptop and behind the deployed
  * function, which is why a deployed build cannot wipe its own data.
  */
-export async function handleRequest(db: Db, request: RouteRequest, options: { demo?: boolean } = {}): Promise<RouteResponse> {
+const SESSION_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * A session is a name a browser keeps for itself, not a secret and not a login:
+ * it separates one visitor's copy of the demo rooms from another's. Anything
+ * that is not a plain name is refused rather than quietly ignored, so a client
+ * that sends a broken one hears about it instead of sharing the board's rooms.
+ */
+export function sessionOf(request: RouteRequest): string {
+    const raw = request.session;
+    if (raw === undefined || raw === '') return 'shared';
+    if (!SESSION_PATTERN.test(raw)) throw new HttpError(400, 'session must be 1 to 64 letters, digits, dashes or underscores');
+    return raw;
+}
+
+export async function handleRequest(
+    db: Db,
+    request: RouteRequest,
+    options: { demo?: boolean; publicDemo?: boolean } = {},
+): Promise<RouteResponse> {
+    // A public demo hands each visitor their own rooms. Anywhere else the session
+    // header is ignored, so a real lodge cannot be split into sets by a header.
+    const session = options.publicDemo === true ? sessionOf(request) : 'shared';
+    if (session !== 'shared') await seedSession(db, session);
     const { method, path, query, body } = request;
 
     if (method === 'GET' && path === '/health') {
-        return { status: 200, body: { ok: true, demo: options.demo === true } };
+        return { status: 200, body: { ok: true, demo: options.demo === true, publicDemo: options.publicDemo === true } };
     }
 
     if (method === 'POST' && path === '/sync') {
-        return { status: 200, body: await applyBatch(db, parseSyncRequest(body)) };
+        return { status: 200, body: await applyBatch(db, parseSyncRequest(body), session) };
     }
 
     if (method === 'GET' && path === '/changes') {
         const cursor = Number(query.get('cursor') ?? 0);
         if (!Number.isInteger(cursor) || cursor < 0) throw new HttpError(400, 'cursor must be a non-negative integer');
         const limit = Math.min(Number(query.get('limit') ?? 200), 500);
-        return { status: 200, body: await pullChanges(db, cursor, limit) };
+        return { status: 200, body: await pullChanges(db, cursor, limit, session) };
     }
 
     if (method === 'GET' && path === '/shift') {
@@ -75,7 +101,7 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
     }
 
     if (method === 'GET' && path === '/items') {
-        return { status: 200, body: { items: await listItems(db) } };
+        return { status: 200, body: { items: await listItems(db, session) } };
     }
 
     const history = /^\/items\/([0-9a-f-]{36})\/history$/.exec(path);
@@ -145,14 +171,14 @@ export async function handleRequest(db: Db, request: RouteRequest, options: { de
     }
 
     if (method === 'GET' && path.startsWith('/items/')) {
-        const item = await getItem(db, path.slice('/items/'.length));
+        const item = await getItem(db, path.slice('/items/'.length), session);
         if (!item) throw new HttpError(404, 'no such item');
         return { status: 200, body: { item } };
     }
 
     if (method === 'GET' && path === '/conflicts') {
         const openOnly = query.get('open') !== 'false';
-        return { status: 200, body: { conflicts: await listConflicts(db, openOnly) } };
+        return { status: 200, body: { conflicts: await listConflicts(db, openOnly, session) } };
     }
 
     if (method === 'POST' && path === '/photos') {

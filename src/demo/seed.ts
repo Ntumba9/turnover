@@ -104,13 +104,46 @@ function createOp(item: DemoItem, serviceDate: string): Op {
     };
 }
 
-async function insertDemo(db: Db): Promise<number> {
+async function insertDemo(db: Db, session = 'shared'): Promise<number> {
     const serviceDate = today();
-    const response = await applyBatch(db, {
-        deviceId: 'front-desk-demo',
-        actor: 'Front desk',
-        ops: DEMO_ITEMS.map((item) => createOp(item, serviceDate)),
-    });
+    const response = await applyBatch(
+        db,
+        {
+            deviceId: 'front-desk-demo',
+            actor: 'Front desk',
+            ops: DEMO_ITEMS.map((item) => createOp(item, serviceDate)),
+        },
+        session,
+    );
+    return response.results.filter((result) => result.status === 'applied').length;
+}
+
+/**
+ * A visitor to the open demo gets their own copy of the rooms, with ids of their
+ * own so two people cannot land on the same row. Seeding twice is harmless: a
+ * session that already has rooms is left alone.
+ */
+export async function seedSession(db: Db, session: string): Promise<number> {
+    if (session === 'shared') return seedDemo(db);
+    const existing = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM work_item WHERE session_id = $1', [
+        session,
+    ]);
+    if (Number(existing.rows[0]?.n ?? 0) > 0) return 0;
+    return insertSession(db, session);
+}
+
+/** The same rooms, under ids that belong to one session. */
+async function insertSession(db: Db, session: string): Promise<number> {
+    const serviceDate = today();
+    const response = await applyBatch(
+        db,
+        {
+            deviceId: 'front-desk-demo',
+            actor: 'Front desk',
+            ops: DEMO_ITEMS.map((item) => createOp({ ...item, id: crypto.randomUUID() }, serviceDate)),
+        },
+        session,
+    );
     return response.results.filter((result) => result.status === 'applied').length;
 }
 

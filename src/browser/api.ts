@@ -69,13 +69,43 @@ export class NetworkError extends Error {
     }
 }
 
+const VISITOR_KEY = 'turnover.visitor';
+
 export class Api {
+    private visitor: string | null = null;
+
     constructor(private readonly base = '') {}
 
+    /**
+     * The public demo keeps a name for this browser, so the rooms it is given are
+     * its own: two people trying the app at the same time cannot delete each
+     * other's rooms. The name is not a login and holds nothing about the person.
+     */
+    useVisitorSession(): string {
+        let name: string | null = null;
+        try {
+            name = window.localStorage.getItem(VISITOR_KEY);
+        } catch {
+            // A browser with storage turned off still gets a name for this page.
+        }
+        if (name === null || name === '') {
+            name = crypto.randomUUID().replace(/-/g, '').slice(0, 32);
+            try {
+                window.localStorage.setItem(VISITOR_KEY, name);
+            } catch {
+                // Nothing to remember it with; this page keeps its own copy anyway.
+            }
+        }
+        this.visitor = name;
+        return name;
+    }
+
     private async call<T>(path: string, init?: RequestInit): Promise<T> {
+        const headers = new Headers(init?.headers ?? {});
+        if (this.visitor !== null) headers.set('x-demo-session', this.visitor);
         let response: Response;
         try {
-            response = await fetch(`${this.base}${path}`, init);
+            response = await fetch(`${this.base}${path}`, { ...init, headers });
         } catch {
             throw new NetworkError('no connection to the server');
         }
@@ -150,11 +180,26 @@ export class Api {
         });
     }
 
-    health(): Promise<{ ok: boolean; demo?: boolean }> {
-        return this.call<{ ok: boolean; demo?: boolean }>('/health');
+    health(): Promise<{ ok: boolean; demo?: boolean; publicDemo?: boolean }> {
+        return this.call<{ ok: boolean; demo?: boolean; publicDemo?: boolean }>('/health');
     }
 
     resetDemo(): Promise<{ seeded: number }> {
         return this.call<{ seeded: number }>('/demo/reset', { method: 'POST' });
+    }
+}
+
+/**
+ * A public deployment gives each browser its own set of rooms. Everywhere else,
+ * everyone shares one set, which is what a lodge wants and what a local demo run
+ * does. The server says which it is; a server that cannot be reached is treated
+ * as shared, so the app still starts offline.
+ */
+export async function joinVisitorSession(api: Api): Promise<void> {
+    try {
+        const health = await api.health();
+        if (health.publicDemo === true) api.useVisitorSession();
+    } catch {
+        // Offline: the app works from its own copy until the server answers.
     }
 }

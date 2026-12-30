@@ -72,8 +72,9 @@ npm run demo          # builds the browser bundle, seeds the rooms, serves http:
 
 The same build runs on Vercel as a single serverless function with a Neon Postgres database behind it. Two things differ from the local run:
 
-- **One shared database.** Everyone who opens the link sees the same seven rooms and the same notes, and a note someone leaves is still there for the next person. It holds the fictional demo data only.
-- **No reset.** The reset route is not part of the deployed build; it exists only in `npm run demo` on a laptop.
+- **A copy of the rooms per visitor.** The first time a browser opens the deployed app it is given its own seven rooms, with ids of its own, and it keeps them: a note you leave is there when you come back, and nobody else is writing into the rooms you are looking at. The name it is given lives in the browser's storage, is not a login, and says nothing about the person.
+- **The board keeps the shared set.** The screen in the office reads the original seven rooms, which is what a board is for. On the deployed demo those rooms are the ones the seed put there, untouched by visitors.
+- **No reset.** The reset route is not part of the deployed build; it exists only in `npm run demo` on a laptop. `TURNOVER_PUBLIC_DEMO=0` turns the per-visitor copies off, which is what a deployment used by real staff would want: one set of rooms for everybody.
 
 `npm run dev` runs the same service without the demo seed and without the reset route. With no configuration the database is PGlite, Postgres compiled to WebAssembly, kept in `data/pglite`; set `DATABASE_URL` to run against a real Postgres.
 
@@ -121,6 +122,8 @@ npm run typecheck     # server and browser projects, no errors
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
 | `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
 | `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, paging backwards without losing or repeating a change, a removed room keeping its history, the decisions filter, a room put back the same day keeping one record, the shift across every room with its counts and the newest change outside the window, and a 404 for a room that never existed |
+| `test/sessions.test.ts` | The public demo gives each browser its own rooms, one visitor's note is not in another's, a pull carries only that visitor's changes, the board keeps the shared set, a session name that is not a plain name is refused, and a deployment that is not a public demo ignores the header |
+| `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.
@@ -133,7 +136,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Removing one field's history.** Field changes accumulate; nothing prunes them.
 - **Background sync while the app is closed.** The phones sync while a tab is open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
-- **Rate limits and abuse.** There are none, and there is no login. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
+- **Rate limits and abuse.** There are none, and there is no login. Each visitor to the deployed demo has their own rooms, so one person cannot wreck what another is looking at, but anyone can still create rooms and pictures in their own set and nothing rate-limits that. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
 ## The back office board (PHP)
 

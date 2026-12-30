@@ -1,7 +1,7 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
-import { Api, ApiError, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
+import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
 import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, type LogEntry } from './idb.js';
 import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
@@ -187,6 +187,7 @@ class App {
     constructor(private readonly device: DeviceConfig) {}
 
     async start(): Promise<void> {
+        await joinVisitorSession(this.api);
         this.db = await DeviceDb.open(`turnover-${this.device.id}`);
         this.local = new IdbLocalStore(this.db);
         await this.local.hydrate();

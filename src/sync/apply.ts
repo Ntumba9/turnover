@@ -15,19 +15,21 @@ import type { CreateOp, DeleteOp, Op, OpResult, SetOp, SyncRequest, SyncResponse
 interface Who {
     deviceId: string;
     actor: string;
+    /** Which set of rooms this write belongs to. The shared board's set unless a demo visitor has their own. */
+    session: string;
 }
 
 /**
  * Applies a batch of operations. Each operation gets its own transaction, so a
  * rejected or conflicting operation never rolls back the rest of the batch.
  */
-export async function applyBatch(db: Db, request: SyncRequest): Promise<SyncResponse> {
-    const who: Who = { deviceId: request.deviceId, actor: request.actor };
+export async function applyBatch(db: Db, request: SyncRequest, session = 'shared'): Promise<SyncResponse> {
+    const who: Who = { deviceId: request.deviceId, actor: request.actor, session };
     const results: OpResult[] = [];
     for (const op of request.ops) {
         results.push(await db.transaction((tx) => applyOne(tx, op, who)));
     }
-    const pulled = await pullChanges(db, request.cursor ?? 0, 200);
+    const pulled = await pullChanges(db, request.cursor ?? 0, 200, session);
     return { results, changes: pulled.changes, cursor: pulled.cursor, hasMore: pulled.hasMore };
 }
 
@@ -121,9 +123,9 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
     }
 
     const inserted = await tx.query(
-        `INSERT INTO work_item (id, kind, room, service_date) VALUES ($1, $2, $3, $4)
+        `INSERT INTO work_item (id, kind, room, service_date, session_id) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [op.itemId, op.kind, op.room.trim(), op.serviceDate],
+        [op.itemId, op.kind, op.room.trim(), op.serviceDate, who.session],
     );
     if (inserted.rows.length === 0) return reject(op, 'item already exists');
 
@@ -135,9 +137,9 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
             [op.itemId, field, JSON.stringify(value), who.actor],
         );
         const change = await tx.query<{ seq: string }>(
-            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-             VALUES ($1, $2, $3::jsonb, 1, $4, $5, $6) RETURNING seq`,
-            [op.itemId, field, JSON.stringify(value), who.actor, who.deviceId, op.opId],
+            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+             VALUES ($1, $2, $3::jsonb, 1, $4, $5, $6, $7) RETURNING seq`,
+            [op.itemId, field, JSON.stringify(value), who.actor, who.deviceId, op.opId, who.session],
         );
         seq = Math.max(seq, Number(change.rows[0]?.seq ?? 0));
         revs[field] = 1;
@@ -147,8 +149,8 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
 
 async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
     const item = await tx.query<{ kind: ItemKind; deleted_at: Date | string | null }>(
-        'SELECT kind, deleted_at FROM work_item WHERE id = $1',
-        [op.itemId],
+        'SELECT kind, deleted_at FROM work_item WHERE id = $1 AND session_id = $2',
+        [op.itemId, who.session],
     );
     const kind = item.rows[0]?.kind;
     if (!kind) return reject(op, 'unknown item');
@@ -174,9 +176,9 @@ async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
             [op.itemId, op.field, JSON.stringify(op.value), who.actor],
         );
         const change = await tx.query<{ seq: string }>(
-            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-             VALUES ($1, $2, $3::jsonb, 1, $4, $5, $6) RETURNING seq`,
-            [op.itemId, op.field, JSON.stringify(op.value), who.actor, who.deviceId, op.opId],
+            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+             VALUES ($1, $2, $3::jsonb, 1, $4, $5, $6, $7) RETURNING seq`,
+            [op.itemId, op.field, JSON.stringify(op.value), who.actor, who.deviceId, op.opId, who.session],
         );
         return {
             opId: op.opId,
@@ -207,9 +209,9 @@ async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
     );
     const rev = updated.rows[0]?.rev ?? row.rev + 1;
     const change = await tx.query<{ seq: string }>(
-        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-         VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7) RETURNING seq`,
-        [op.itemId, op.field, JSON.stringify(op.value), rev, who.actor, who.deviceId, op.opId],
+        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+         VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8) RETURNING seq`,
+        [op.itemId, op.field, JSON.stringify(op.value), rev, who.actor, who.deviceId, op.opId, who.session],
     );
     await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [op.itemId]);
     return { opId: op.opId, status: 'applied', itemId: op.itemId, revs: { [op.field]: rev }, seq: Number(change.rows[0]?.seq ?? 0) };
@@ -229,8 +231,8 @@ interface MovedField {
  */
 async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
     const found = await tx.query<{ deleted_at: Date | string | null; room: string; kind: ItemKind }>(
-        'SELECT deleted_at, room, kind FROM work_item WHERE id = $1 FOR UPDATE',
-        [op.itemId],
+        'SELECT deleted_at, room, kind FROM work_item WHERE id = $1 AND session_id = $2 FOR UPDATE',
+        [op.itemId, who.session],
     );
     const item = found.rows[0];
     if (!item) return reject(op, 'unknown item');
@@ -265,14 +267,15 @@ async function tombstone(
 ): Promise<OpResult> {
     await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1', [itemId]);
     const change = await tx.query<{ seq: string }>(
-        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-         VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5) RETURNING seq`,
+        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+         VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5, $6) RETURNING seq`,
         [
             itemId,
             JSON.stringify({ deleted: true, room: room.room, kind: room.kind, at: new Date().toISOString() }),
             who.actor,
             who.deviceId,
             opId,
+            who.session,
         ],
     );
     await tx.query(
@@ -290,14 +293,14 @@ async function tombstone(
 async function recordDeleteConflict(tx: Db, op: DeleteOp, who: Who, moved: MovedField[]): Promise<OpResult> {
     const theirs = { changed: moved, base: op.base };
     const inserted = await tx.query<{ id: string }>(
-        `INSERT INTO conflict (item_id, field, op_id, device_id, actor, mine, theirs, base_rev, current_rev)
-         VALUES ($1, 'record', $2, $3, $4, $5::jsonb, $6::jsonb, 0, $7)
+        `INSERT INTO conflict (item_id, field, op_id, device_id, actor, mine, theirs, base_rev, current_rev, session_id)
+         VALUES ($1, 'record', $2, $3, $4, $5::jsonb, $6::jsonb, 0, $7, $8)
          ON CONFLICT (item_id, field) WHERE resolved_at IS NULL
          DO UPDATE SET op_id = excluded.op_id, device_id = excluded.device_id, actor = excluded.actor,
                        mine = excluded.mine, theirs = excluded.theirs, base_rev = excluded.base_rev,
                        current_rev = excluded.current_rev, created_at = now()
          RETURNING id`,
-        [op.itemId, op.opId, who.deviceId, who.actor, JSON.stringify({ delete: true }), JSON.stringify(theirs), moved.length],
+        [op.itemId, op.opId, who.deviceId, who.actor, JSON.stringify({ delete: true }), JSON.stringify(theirs), moved.length, who.session],
     );
     const conflictId = inserted.rows[0]?.id;
     if (!conflictId) throw new Error('conflict insert returned no id');
@@ -329,8 +332,8 @@ interface TheirSide {
  */
 async function recordConflict(tx: Db, op: SetOp, who: Who, their: TheirSide): Promise<OpResult> {
     const inserted = await tx.query<{ id: string }>(
-        `INSERT INTO conflict (item_id, field, op_id, device_id, actor, mine, theirs, base_rev, current_rev)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+        `INSERT INTO conflict (item_id, field, op_id, device_id, actor, mine, theirs, base_rev, current_rev, session_id)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)
          ON CONFLICT (item_id, field) WHERE resolved_at IS NULL
          DO UPDATE SET op_id = excluded.op_id, device_id = excluded.device_id, actor = excluded.actor,
                        mine = excluded.mine, theirs = excluded.theirs, base_rev = excluded.base_rev,
@@ -346,6 +349,7 @@ async function recordConflict(tx: Db, op: SetOp, who: Who, their: TheirSide): Pr
             JSON.stringify(their.theirs),
             op.baseRev,
             their.theirsRev,
+            who.session,
         ],
     );
     const conflictId = inserted.rows[0]?.id;

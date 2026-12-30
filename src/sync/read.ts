@@ -9,7 +9,7 @@ export interface PulledChanges {
     hasMore: boolean;
 }
 
-export async function pullChanges(db: Db, cursor: number, limit = 200): Promise<PulledChanges> {
+export async function pullChanges(db: Db, cursor: number, limit = 200, session = 'shared'): Promise<PulledChanges> {
     const rows = await db.query<{
         seq: string;
         item_id: string;
@@ -21,8 +21,8 @@ export async function pullChanges(db: Db, cursor: number, limit = 200): Promise<
         at: Date | string;
     }>(
         `SELECT seq, item_id, field, value, rev, actor, device_id, at
-         FROM change WHERE seq > $1 ORDER BY seq LIMIT $2`,
-        [cursor, limit + 1],
+         FROM change WHERE seq > $1 AND session_id = $3 ORDER BY seq LIMIT $2`,
+        [cursor, limit + 1, session],
     );
 
     const hasMore = rows.rows.length > limit;
@@ -103,15 +103,19 @@ const ITEM_SELECT = `
     FROM work_item i
     LEFT JOIN work_item_field f ON f.item_id = i.id`;
 
-export async function listItems(db: Db): Promise<ItemView[]> {
+export async function listItems(db: Db, session = 'shared'): Promise<ItemView[]> {
     const rows = await db.query<ItemRow>(
-        `${ITEM_SELECT} WHERE i.deleted_at IS NULL ORDER BY i.service_date, i.room, i.kind`,
+        `${ITEM_SELECT} WHERE i.deleted_at IS NULL AND i.session_id = $1 ORDER BY i.service_date, i.room, i.kind`,
+        [session],
     );
     return assemble(rows.rows);
 }
 
-export async function getItem(db: Db, id: string): Promise<ItemView | null> {
-    const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE i.id = $1 AND i.deleted_at IS NULL`, [id]);
+export async function getItem(db: Db, id: string, session = 'shared'): Promise<ItemView | null> {
+    const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE i.id = $1 AND i.deleted_at IS NULL AND i.session_id = $2`, [
+        id,
+        session,
+    ]);
     return assemble(rows.rows)[0] ?? null;
 }
 
@@ -163,10 +167,11 @@ function toConflict(row: ConflictRow): ConflictView {
     };
 }
 
-export async function listConflicts(db: Db, openOnly = true): Promise<ConflictView[]> {
+export async function listConflicts(db: Db, openOnly = true, session = 'shared'): Promise<ConflictView[]> {
     const rows = await db.query<ConflictRow>(
         `SELECT id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution
-         FROM conflict ${openOnly ? 'WHERE resolved_at IS NULL' : ''} ORDER BY created_at`,
+         FROM conflict WHERE session_id = $1 ${openOnly ? 'AND resolved_at IS NULL' : ''} ORDER BY created_at`,
+        [session],
     );
     return rows.rows.map(toConflict);
 }
@@ -191,8 +196,8 @@ export async function resolveConflict(
     args: { conflictId: string; resolution: 'mine' | 'theirs'; actor: string; deviceId: string },
 ): Promise<ResolveOutcome> {
     return db.transaction(async (tx) => {
-        const found = await tx.query<ConflictRow & { op_id: string }>(
-            `SELECT id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution, op_id
+        const found = await tx.query<ConflictRow & { op_id: string; session_id: string }>(
+            `SELECT id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution, op_id, session_id
              FROM conflict WHERE id = $1 FOR UPDATE`,
             [args.conflictId],
         );
@@ -203,6 +208,7 @@ export async function resolveConflict(
         if (conflict.field === 'record') {
             return resolveDelete(tx, conflict, args);
         }
+        const session = conflict.session_id;
 
         if (args.resolution === 'mine') {
             const current = await tx.query<{ rev: number; value: unknown }>(
@@ -233,8 +239,8 @@ export async function resolveConflict(
                 [conflict.item_id, conflict.field, JSON.stringify(conflict.mine), args.actor],
             );
             await tx.query(
-                `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-                 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7)`,
+                `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+                 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
                 [
                     conflict.item_id,
                     conflict.field,
@@ -243,6 +249,7 @@ export async function resolveConflict(
                     args.actor,
                     args.deviceId,
                     randomUUID(),
+                    session,
                 ],
             );
             await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [conflict.item_id]);
@@ -273,7 +280,7 @@ interface DeleteSide {
  */
 async function resolveDelete(
     tx: Db,
-    conflict: ConflictRow,
+    conflict: ConflictRow & { session_id: string },
     args: { conflictId: string; resolution: 'mine' | 'theirs'; actor: string; deviceId: string },
 ): Promise<ResolveOutcome> {
     const theirs = (conflict.theirs ?? {}) as DeleteSide;
@@ -303,8 +310,8 @@ async function resolveDelete(
             conflict.item_id,
         ]);
         await tx.query(
-            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id)
-             VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5)`,
+            `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+             VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5, $6)`,
             [
                 conflict.item_id,
                 JSON.stringify({
@@ -316,6 +323,7 @@ async function resolveDelete(
                 args.actor,
                 args.deviceId,
                 randomUUID(),
+                conflict.session_id,
             ],
         );
         await tx.query(

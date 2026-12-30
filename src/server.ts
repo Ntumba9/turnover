@@ -16,6 +16,14 @@ function demoEnabled(): boolean {
     return process.env.TURNOVER_DEMO === '1';
 }
 
+/**
+ * A public demo gives every visitor their own rooms, so one person trying the app
+ * cannot change what another person is looking at. Off unless asked for.
+ */
+function publicDemoEnabled(): boolean {
+    return process.env.TURNOVER_PUBLIC_DEMO === '1';
+}
+
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
     const payload = JSON.stringify(body);
     response.writeHead(status, {
@@ -60,7 +68,11 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
     const body = method === 'POST' || method === 'PUT' ? await readJson(request) : null;
 
     try {
-        const answer = await handleRequest(db, { method, path, query: url.searchParams, body }, { demo: demoEnabled() });
+        const answer = await handleRequest(
+            db,
+            { method, path, query: url.searchParams, body, session: sessionHeader(request.headers['x-demo-session']) },
+            { demo: demoEnabled(), publicDemo: publicDemoEnabled() },
+        );
         if (answer.raw) {
             response.writeHead(answer.status, {
                 'content-type': answer.raw.type,
@@ -90,6 +102,12 @@ async function route(db: Db, request: IncomingMessage, response: ServerResponse,
     }
 
     throw new HttpError(404, 'no such route');
+}
+
+/** The header a browser sends so its own set of demo rooms is used. */
+function sessionHeader(value: string | string[] | undefined): string | undefined {
+    if (Array.isArray(value)) return value[0];
+    return value;
 }
 
 export async function startServer(db: Db, listenPort: number): Promise<{ url: string; close: () => Promise<void> }> {

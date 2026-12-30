@@ -8,6 +8,8 @@ export interface HandlerOptions {
     db: Db;
     /** Reported by /health only. The demo reset route is never mounted here. */
     demo?: boolean;
+    /** Every visitor gets their own set of rooms. On for the public deployment. */
+    publicDemo?: boolean;
     /** Directory the app is served from, or null when something else serves it. */
     staticRoot?: string | null;
 }
@@ -44,8 +46,14 @@ export function createFetchHandler(options: HandlerOptions): (request: Request) 
         try {
             const answer = await handleRequest(
                 options.db,
-                { method: request.method, path: url.pathname, query: url.searchParams, body },
-                { demo: options.demo === true },
+                {
+                    method: request.method,
+                    path: url.pathname,
+                    query: url.searchParams,
+                    body,
+                    session: request.headers.get('x-demo-session') ?? undefined,
+                },
+                { demo: options.demo === true, publicDemo: options.publicDemo === true },
             );
             if (answer.raw) {
                 return new Response(new Uint8Array(answer.raw.bytes), {

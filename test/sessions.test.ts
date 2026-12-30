@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createFetchHandler } from '../src/http/handler.js';
+import { freshDb } from './helpers.js';
+
+const ALPHA = { 'x-demo-session': 'visitor-alpha' };
+const BETA = { 'x-demo-session': 'visitor-beta' };
+
+interface ItemsBody {
+    items: { id: string; room: string; fields: Record<string, { value: unknown; rev: number }> }[];
+}
+
+/** The deployed shape: a public demo, where each visitor gets their own rooms. */
+function publicDemo(db: Awaited<ReturnType<typeof freshDb>>) {
+    const handler = createFetchHandler({ db, demo: false, publicDemo: true });
+    return (path: string, init: RequestInit = {}) => handler(new Request(`https://turnover.test${path}`, init));
+}
+
+async function items(call: ReturnType<typeof publicDemo>, headers: Record<string, string>): Promise<ItemsBody> {
+    const response = await call('/items', { headers });
+    assert.equal(response.status, 200);
+    return (await response.json()) as ItemsBody;
+}
+
+test('two visitors to the demo get their own rooms', async (t) => {
+    const db = await freshDb();
+    const call = publicDemo(db);
+    t.after(async () => {
+        await db.close();
+    });
+
+    const alpha = await items(call, ALPHA);
+    const beta = await items(call, BETA);
+    assert.equal(alpha.items.length, 7, 'a visitor is given the demo rooms');
+    assert.equal(beta.items.length, 7);
+    const alphaIds = new Set(alpha.items.map((item) => item.id));
+    assert.ok(
+        beta.items.every((item) => !alphaIds.has(item.id)),
+        'two visitors never share a row',
+    );
+
+    // Alpha writes a note on a room. Beta must not see it.
+    const room = alpha.items[0]!;
+    const moved = await call('/sync', {
+        method: 'POST',
+        headers: { ...ALPHA, 'content-type': 'application/json' },
+        body: JSON.stringify({
+            deviceId: 'alpha-phone',
+            actor: 'Alpha',
+            ops: [
+                {
+                    type: 'set',
+                    opId: crypto.randomUUID(),
+                    itemId: room.id,
+                    field: 'note',
+                    value: 'Alpha was here.',
+                    baseRev: room.fields.note?.rev ?? 0,
+                },
+            ],
+            cursor: 0,
+        }),
+    });
+    assert.equal(moved.status, 200);
+
+    const betaAgain = await items(call, BETA);
+    const betaRoom = betaAgain.items.find((item) => item.id !== room.id && item.room === room.room);
+    assert.ok(betaRoom, 'beta still has the room it was given');
+    assert.notEqual(betaRoom.fields.note?.value, 'Alpha was here.', "beta does not see alpha's change");
+
+    // Alpha's own pull brings its change back, and only its own.
+    const pull = await call('/sync', {
+        method: 'POST',
+        headers: { ...ALPHA, 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceId: 'alpha-phone', actor: 'Alpha', ops: [], cursor: 0 }),
+    });
+    const pulled = (await pull.json()) as { changes: { itemId: string }[] };
+    assert.ok(
+        pulled.changes.every((change) => alphaIds.has(change.itemId)),
+        "a pull carries only that visitor's changes",
+    );
+
+    // The board sends no session, so it reads the shared set: nothing a visitor did
+    // is in it. It is empty here because a test database starts without the seeded
+    // rooms, which is the point.
+    const board = await items(call, {});
+    assert.ok(
+        board.items.every((item) => !alphaIds.has(item.id)),
+        'the board is not mixed with a visitor',
+    );
+});
+
+test('a session name that is not a plain name is refused', async (t) => {
+    const db = await freshDb();
+    const call = publicDemo(db);
+    t.after(async () => {
+        await db.close();
+    });
+
+    for (const bad of ['has space', "quote'", '../etc', 'a'.repeat(65)]) {
+        const response = await call('/items', { headers: { 'x-demo-session': bad } });
+        assert.equal(response.status, 400, `refused: ${bad}`);
+    }
+    const good = await call('/items', { headers: { 'x-demo-session': 'ok-name_1' } });
+    assert.equal(good.status, 200);
+});
+
+test('a deployment that is not a public demo ignores the session header', async (t) => {
+    const db = await freshDb();
+    const handler = createFetchHandler({ db, demo: false });
+    const call = (path: string, init: RequestInit = {}) => handler(new Request(`https://turnover.test${path}`, init));
+    t.after(async () => {
+        await db.close();
+    });
+
+    const response = await call('/health');
+    const health = (await response.json()) as { publicDemo: boolean };
+    assert.equal(health.publicDemo, false);
+
+    const withHeader = await call('/items', { headers: ALPHA });
+    assert.equal(withHeader.status, 200, 'the header is ignored rather than refused');
+    const body = (await withHeader.json()) as ItemsBody;
+    assert.deepEqual(body.items, [], 'a real deployment keeps one shared set of rooms');
+});

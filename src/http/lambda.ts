@@ -28,5 +28,12 @@ export async function bootstrap(options: { staticRoot?: string } = {}): Promise<
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('DATABASE_URL is not set');
     const db = await prepareDatabase(connectPg(url));
-    return createFetchHandler({ db, demo: false, staticRoot: options.staticRoot ?? `${process.cwd()}/public` });
+    // The deployed function is the public demo: every visitor gets their own rooms.
+    // TURNOVER_PUBLIC_DEMO=0 turns that off for a deployment real staff use.
+    return createFetchHandler({
+        db,
+        demo: false,
+        publicDemo: process.env.TURNOVER_PUBLIC_DEMO !== '0',
+        staticRoot: options.staticRoot ?? `${process.cwd()}/public`,
+    });
 }
