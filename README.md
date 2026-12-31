@@ -37,7 +37,7 @@ phone A (no signal)      phone B (no signal)
 2. With signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same record.
-5. A room can be added from the phone, as a change like any other: it goes through the outbox, so it works with no signal and lands exactly once. A room already on the day's list under the same name and kind is refused on the phone with a sentence rather than sent as a duplicate.
+5. A room can be added from the phone, as a change like any other: it goes through the outbox, so it works with no signal and lands exactly once. A room already on the day's list under the same name and kind is refused on the phone with a sentence rather than sent as a duplicate, and the server refuses it too, because two phones adding the same room at once never see each other. One live room per name, kind and day; a ticket on the same room number, or the same room tomorrow, is its own entry.
 6. Removing a room is a change like any other. The row stays behind marked as gone, so a phone that was away learns about it on its next pull. A removal that would throw away a change made after that phone last looked is held as a decision on the room itself.
 
 ## The sync model, and why it is not a CRDT
@@ -125,6 +125,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
 | `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, paging backwards without losing or repeating a change, a removed room keeping its history, the decisions filter, a room put back the same day keeping one record, the shift across every room with its counts and the newest change outside the window, and a 404 for a room that never existed |
 | `test/sessions.test.ts` | The public demo gives each browser its own rooms, one visitor's note is not in another's, a pull carries only that visitor's changes, the board keeps the shared set, a session name that is not a plain name is refused, a visitor can put their own rooms back without touching another's, and a deployment that is not a public demo ignores the header |
+| `test/duplicate-room.test.ts` | Two phones adding the same room at once leave one room, case and spacing do not make a new one, a ticket on the same room and the same room tomorrow are separate entries, and a room removed earlier can be added again |
 | `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
 

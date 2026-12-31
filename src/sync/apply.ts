@@ -122,6 +122,18 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
         if (!check.ok) return reject(op, check.reason);
     }
 
+    // The phone refuses a room it already has, but two phones can add the same
+    // room at the same time and never see each other's. The list is the property's,
+    // so the server is the one that decides: one live room per name, kind and day.
+    const twin = await tx.query<{ id: string }>(
+        `SELECT id FROM work_item
+         WHERE session_id = $1 AND kind = $2 AND service_date = $3 AND deleted_at IS NULL
+           AND lower(btrim(room)) = lower(btrim($4)) AND id <> $5
+         LIMIT 1`,
+        [who.session, op.kind, op.serviceDate, op.room.trim(), op.itemId],
+    );
+    if (twin.rows.length > 0) return reject(op, 'that room is already on the list');
+
     const inserted = await tx.query(
         `INSERT INTO work_item (id, kind, room, service_date, session_id) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
