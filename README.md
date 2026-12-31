@@ -33,7 +33,7 @@ phone A (no signal)      phone B (no signal)
      phone A                  phone B
 ```
 
-1. A write goes to the phone's own copy and into an outbox. Nothing waits for the network.
+1. A write goes to the phone's own copy and into an outbox. Nothing waits for the network. A sentence typed and not saved yet is kept on the device too, so a phone that locks, reloads or dies mid-note still has it when it comes back; saving it clears the draft.
 2. With signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same record.

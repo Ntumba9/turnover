@@ -197,6 +197,7 @@ class App {
         this.db = await DeviceDb.open(`turnover-${this.device.id}`);
         this.local = new IdbLocalStore(this.db);
         await this.local.hydrate();
+        await this.loadDrafts();
         this.log = new IdbLog(this.db);
         this.outbox = new Outbox(new IdbOutboxStore(this.db), this.api, { deviceId: this.device.id, actor: this.device.actor }, this.local);
         this.photos = new PhotoQueue(new IdbPhotoStore(this.db), this.api, {
@@ -705,6 +706,34 @@ class App {
         if (this.syncOn) await this.sync();
     }
 
+    /**
+     * What somebody has typed and not saved yet, kept on the device. A phone in a
+     * corridor locks, reloads or runs out of battery mid-note; the sentence should
+     * still be there when it comes back.
+     */
+    private keepDraft(itemId: string, value: string): void {
+        this.drafts.set(itemId, value);
+        void this.storeDrafts();
+    }
+
+    private async storeDrafts(): Promise<void> {
+        const kept: Record<string, string> = {};
+        for (const [itemId, value] of this.drafts) {
+            if (value !== '') kept[itemId] = value;
+        }
+        await this.db.put('meta', kept, 'drafts');
+    }
+
+    private async loadDrafts(): Promise<void> {
+        const kept = (await this.db.get<Record<string, string>>('meta', 'drafts')) ?? {};
+        const known = new Set(this.local.list().map((item) => item.id));
+        const owner = (key: string) => key.replace(/^(problem|priority):/, '');
+        for (const [key, value] of Object.entries(kept)) {
+            // A draft for a room this phone no longer has is no use to anyone.
+            if (known.has(owner(key)) && value !== '') this.drafts.set(key, value);
+        }
+    }
+
     private async saveNote(item: LocalItem): Promise<void> {
         const draft = this.drafts.get(item.id) ?? String(item.fields.note?.value ?? '');
         const current = String(item.fields.note?.value ?? '');
@@ -714,6 +743,8 @@ class App {
             return;
         }
         await this.write(item.id, 'note', draft);
+        this.drafts.delete(item.id);
+        await this.storeDrafts();
     }
 
     private async setAssignee(item: LocalItem, value: string): Promise<void> {
@@ -795,6 +826,7 @@ class App {
             this.draftPhotos.delete(item.id);
         }
         this.drafts.delete(`problem:${item.id}`);
+        await this.storeDrafts();
         await this.log.append({
             at: new Date().toISOString(),
             kind: 'queued',
@@ -1278,7 +1310,7 @@ class App {
                 rows: 3,
                 'data-focus': `note-${item.id}`,
                 placeholder: 'Anything the next person needs to know',
-                oninput: (event: Event) => this.drafts.set(item.id, (event.target as HTMLTextAreaElement).value),
+                oninput: (event: Event) => this.keepDraft(item.id, (event.target as HTMLTextAreaElement).value),
             }, note),
             el(
                 'div',
@@ -1298,7 +1330,7 @@ class App {
                     'data-focus': `problem-${item.id}`,
                     placeholder: 'What is wrong in this room',
                     value: draft,
-                    oninput: (event: Event) => this.drafts.set(`problem:${item.id}`, (event.target as HTMLInputElement).value),
+                    oninput: (event: Event) => this.keepDraft(`problem:${item.id}`, (event.target as HTMLInputElement).value),
                 }),
                 el(
                     'div',
@@ -1308,7 +1340,7 @@ class App {
                         {
                             class: 'input',
                             'data-focus': `priority-${item.id}`,
-                            onchange: (event: Event) => this.drafts.set(`priority:${item.id}`, (event.target as HTMLSelectElement).value),
+                            onchange: (event: Event) => this.keepDraft(`priority:${item.id}`, (event.target as HTMLSelectElement).value),
                         },
                         el('option', { value: 'low', selected: priority === 'low' }, 'Low'),
                         el('option', { value: 'normal', selected: priority === 'normal' }, 'Normal'),
