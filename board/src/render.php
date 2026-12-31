@@ -200,21 +200,42 @@ function board_summary(array $counts, int $conflicts): string
  * The whole page. Pure: the same state and config give the same HTML, which is
  * what the tests hold it to.
  */
-function board_page(?array $state, array $config, DateTimeZone $zone, ?string $staleAt, ?string $error): string
-{
+function board_page(
+    ?array $state,
+    array $config,
+    DateTimeZone $zone,
+    ?string $staleAt,
+    ?string $error,
+    ?string $day = null,
+): string {
     $title = (string) ($config['title'] ?? '');
     $refresh = (int) ($config['refresh'] ?? 60);
     $rooms = [];
     $conflicts = [];
     $updated = '';
 
+    $today = (new DateTimeImmutable('now', $zone))->format('Y-m-d');
+    $tomorrow = (new DateTimeImmutable('now', $zone))->add(new DateInterval('P1D'))->format('Y-m-d');
+    $day = $day === null || $day === '' ? $today : $day;
+
     if (is_array($state)) {
         foreach ($state['items'] as $item) {
-            if (is_array($item) && isset($item['id'])) {
-                $rooms[(string) $item['id']] = $item;
+            if (!is_array($item) || !isset($item['id'])) {
+                continue;
+            }
+            // A room belongs to a day. The board shows one day, because the person
+            // reading it is working that day and a list that mixes them is no use.
+            $date = isset($item['serviceDate']) ? (string) $item['serviceDate'] : '';
+            if ($date !== '' && $date !== $day) {
+                continue;
+            }
+            $rooms[(string) $item['id']] = $item;
+        }
+        foreach (is_array($state['conflicts'] ?? null) ? $state['conflicts'] : [] as $conflict) {
+            if (is_array($conflict) && isset($rooms[(string) ($conflict['itemId'] ?? '')])) {
+                $conflicts[] = $conflict;
             }
         }
-        $conflicts = is_array($state['conflicts'] ?? null) ? $state['conflicts'] : [];
         $updated = board_clock((string) ($state['fetched_at'] ?? ''), $zone);
     }
 
@@ -257,6 +278,16 @@ function board_page(?array $state, array $config, DateTimeZone $zone, ?string $s
     }
 
     $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
+
+    $dayLabel = $day === $today ? 'Today' : ($day === $tomorrow ? 'Tomorrow' : board_day_label($day));
+    $html[] = '<p class="quiet days">' . e($dayLabel) . ' &nbsp;';
+    if ($day !== $today) {
+        $html[] = '<a class="back" href="index.php?day=' . e($today) . '">Today</a> &nbsp;';
+    }
+    if ($day !== $tomorrow) {
+        $html[] = '<a class="back" href="index.php?day=' . e($tomorrow) . '">Tomorrow</a>';
+    }
+    $html[] = '</p>';
 
     if ($conflicts !== []) {
         $html[] = '<section class="conflicts">';
@@ -301,6 +332,16 @@ function board_page(?array $state, array $config, DateTimeZone $zone, ?string $s
     $html[] = '</html>';
 
     return implode("\n", $html);
+}
+
+/** A day as a person says it, falling back to the date as given. */
+function board_day_label(string $day): string
+{
+    try {
+        return (new DateTimeImmutable($day))->format('j F');
+    } catch (Exception) {
+        return $day;
+    }
 }
 
 /** What one change did, in the words a person would use. */

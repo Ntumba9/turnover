@@ -56,7 +56,7 @@ body {
 .empty {
     color: var(--second);
     font-size: 16px;
-    margin: 10px 0;
+    margin: 10px 22px;
 }
 
 .phone {
@@ -848,11 +848,11 @@ textarea.input {
 
 /* The way to add a room, quiet until someone wants it. */
 .add-line {
-    margin-top: 18px;
+    margin: 18px 22px 0;
 }
 
 .add-room {
-    margin-top: 26px;
+    margin: 26px 22px 0;
     padding-top: 18px;
     border-top: 1px solid var(--line);
 }
@@ -863,4 +863,13 @@ textarea.input {
 
 .add-room .actions {
     margin-top: 4px;
+}
+
+/* The day the phone is working: today and tomorrow, at hand. The heading below
+   names the day that is showing, so this line carries only the choice. */
+.daybar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 22px 22px 0;
 }

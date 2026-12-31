@@ -74,7 +74,7 @@ $state = [
 ];
 
 echo "the board\n";
-$page = board_page($state, $config, $zone, null, null);
+$page = board_page($state, $config, $zone, null, null, '2026-12-24');
 check('shows the lodge name from the config', contains($page, 'Test Lodge'));
 check('says when it was updated', contains($page, 'Updated 09:42'));
 check('counts the rooms and the dirty ones', contains($page, '4 rooms. 2 dirty. 1 being cleaned. 1 needs a decision.'));
@@ -90,7 +90,7 @@ echo "\norder and escaping\n";
 $dirtyFirst = strpos($page, 'Room 6') < strpos($page, 'Room 1');
 check('rooms that need work come first', $dirtyFirst);
 $hostile = room('x', '<script>alert(1)</script>', 'dirty', '<b>Nomsa</b>', '"><img src=x onerror=alert(1)>');
-$escaped = board_page(['fetched_at' => '2026-12-24T09:42:00+02:00', 'items' => [$hostile], 'conflicts' => []], $config, $zone, null, null);
+$escaped = board_page(['fetched_at' => '2026-12-24T09:42:00+02:00', 'items' => [$hostile], 'conflicts' => []], $config, $zone, null, null, '2026-12-24');
 check('a room name from the API cannot inject a script', !contains($escaped, '<script>alert(1)</script>'));
 check('a note from the API cannot inject markup', !contains($escaped, 'onerror=alert(1)>'));
 check('the escaped name is still readable', contains($escaped, '&lt;script&gt;'));
@@ -155,8 +155,23 @@ check('the shift can be walked back a window at a time', contains($shiftPage, 'T
 check('a window that ended in the past offers the one after it', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'The 12 hours after'));
 check('the filter keeps the window it was on', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'decisions', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'only=decisions'));
 
+echo "\nthe day on the board\n";
+$tomorrowRoom = $state['items'][0];
+$tomorrowRoom['id'] = 'tomorrow-room';
+$tomorrowRoom['room'] = 'Room 8';
+$tomorrowRoom['serviceDate'] = '2026-12-25';
+$twoDays = $state;
+$twoDays['items'] = array_merge($state['items'], [$tomorrowRoom]);
+$dayPage = board_page($twoDays, $config, $zone, null, null, '2026-12-24');
+check('the board shows the day it was asked for', contains($dayPage, 'Room 4') && !contains($dayPage, 'Room 8'));
+check('and says which day that is', contains($dayPage, '24 December'));
+$nextDay = board_page($twoDays, $config, $zone, null, null, '2026-12-25');
+check('another day shows that day instead', contains($nextDay, 'Room 8') && !contains($nextDay, 'Room 4'));
+check('a room from another day does not count towards the summary', contains($nextDay, '1 room.'));
+check('the board offers both days', contains($dayPage, 'index.php?day=') && contains($dayPage, 'Tomorrow'));
+
 echo "\nwhen the server is down\n";
-$stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused');
+$stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');
 check('says the server is not answering', contains($stale, 'The server is not answering'));
 check('says how old the board is', contains($stale, 'as it stood at 08:15'));
 check('still shows the last good board', contains($stale, 'Room 4'));

@@ -1,4 +1,5 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
+import { addDays, todayIso } from '../domain/days.js';
 import { duplicateOf } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
@@ -147,12 +148,6 @@ function readDate(iso: string): string {
     return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 }
 
-function todayIso(): string {
-    const now = new Date();
-    const pad = (value: number) => String(value).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function roomOrder(item: LocalItem): string {
     const number = Number(/(\d+)/.exec(item.room)?.[1] ?? 0);
     return `${String(number).padStart(3, '0')}-${item.kind}`;
@@ -181,6 +176,7 @@ class App {
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
     private historyOnly: 'all' | 'decisions' = 'all';
+    private day: string | null = null;
     private addOpen = false;
     private newRoom = '';
     private newKind: ItemKind = 'housekeeping';
@@ -293,6 +289,7 @@ class App {
             historyMore: [...this.historyMore.entries()],
             histories: [...this.histories.entries()].map(([id, entries]) => [id, entries.length]),
             historyOnly: this.historyOnly,
+            day: this.currentDay(),
             addOpen: this.addOpen,
             newRoom: this.newRoom,
             newKind: this.newKind,
@@ -529,7 +526,7 @@ class App {
             this.render();
             return;
         }
-        const serviceDate = this.local.list()[0]?.serviceDate ?? todayIso();
+        const serviceDate = this.currentDay();
         const clash = duplicateOf(this.local.list(), { room, kind: this.newKind, serviceDate }) !== undefined;
         if (clash) {
             this.notice = `${room} is already on today's list as ${this.newKind === 'maintenance' ? 'a maintenance ticket' : 'housekeeping'}.`;
@@ -916,6 +913,7 @@ class App {
         else {
             const open = this.conflicts.length;
             if (open > 0) main.append(this.conflictSection());
+            main.append(this.daybar());
             main.append(this.list());
         }
         wrap.append(main);
@@ -968,15 +966,74 @@ class App {
         );
     }
 
+    /** The days this phone holds rooms for, oldest first. */
+    private days(): string[] {
+        return [...new Set(this.local.list().map((item) => item.serviceDate))].sort();
+    }
+
+    /**
+     * The day the phone is working. A person picks it; until they do it is the
+     * day the property is on, so a phone that opens at eleven at night does not
+     * land on an empty tomorrow.
+     */
+    private currentDay(): string {
+        if (this.day !== null) return this.day;
+        const days = this.days();
+        return days.includes(todayIso()) ? todayIso() : days[0] ?? todayIso();
+    }
+
+    private pickDay(day: string): void {
+        this.day = day;
+        this.addOpen = false;
+        this.newRoom = '';
+        this.render();
+    }
+
+    /** Today, tomorrow, and any other day this phone has rooms for. */
+    private daybar(): HTMLElement {
+        const today = todayIso();
+        const ahead = addDays(today, 1);
+        const chosen = this.currentDay();
+        const days = [...new Set([today, ahead, ...this.days()])].sort();
+        const bar = el('div', { class: 'daybar' });
+        for (const day of days) {
+            const label = day === today ? 'Today' : day === ahead ? 'Tomorrow' : readDate(day);
+            bar.append(
+                el(
+                    'button',
+                    {
+                        class: `chip ${day === chosen ? 'on' : ''}`,
+                        'data-focus': `day-${day}`,
+                        onclick: () => this.pickDay(day),
+                    },
+                    label,
+                ),
+            );
+        }
+        return bar;
+    }
+
     private list(): HTMLElement {
-        const items = this.local.list().sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
+        const day = this.currentDay();
+        const items = this.local
+            .list()
+            .filter((item) => item.serviceDate === day)
+            .sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
+        const heading = day === todayIso() ? 'Rooms today' : `Rooms for ${readDate(day)}`;
         const section = el(
             'section',
             { class: 'rooms' },
-            el('h2', { class: 'section-title' }, 'Rooms today', el('span', { class: 'count' }, String(items.length))),
+            el('h2', { class: 'section-title' }, heading, el('span', { class: 'count' }, String(items.length))),
         );
         if (items.length === 0) {
-            section.append(el('p', { class: 'empty' }, this.syncOn ? 'No rooms yet. Waiting for the first sync.' : 'No rooms on this phone yet. Turn sync on to pull them.'));
+            const said =
+                this.days().length === 0
+                    ? this.syncOn
+                        ? 'No rooms yet. Waiting for the first sync.'
+                        : 'No rooms on this phone yet. Turn sync on to pull them.'
+                    : `Nothing booked in for ${readDate(day)} yet.`;
+            section.append(el('p', { class: 'empty' }, said));
+            section.append(this.addRoomRow());
             return section;
         }
         for (const item of items) section.append(this.roomCard(item));

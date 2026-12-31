@@ -125,6 +125,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
 | `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, paging backwards without losing or repeating a change, a removed room keeping its history, the decisions filter, a room put back the same day keeping one record, the shift across every room with its counts and the newest change outside the window, and a 404 for a room that never existed |
 | `test/sessions.test.ts` | The public demo gives each browser its own rooms, one visitor's note is not in another's, a pull carries only that visitor's changes, the board keeps the shared set, a session name that is not a plain name is refused, a visitor can put their own rooms back without touching another's, and a deployment that is not a public demo ignores the header |
+| `test/days.test.ts` | A day later across months, leap days and the turn of a year, the day a phone is on does not move with the clock in either direction, and only a plain day counts as a day |
 | `test/duplicate-room.test.ts` | Two phones adding the same room at once leave one room, case and spacing do not make a new one, a ticket on the same room and the same room tomorrow are separate entries, and a room removed earlier can be added again |
 | `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
@@ -162,6 +163,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it and when. A removal reads as a removal.
+- **One day at a time.** The phone works a day: Today and Tomorrow sit at the top of the list, the rooms below are that day's, and a room added there belongs to the day being worked. A day with nothing booked in says so and offers the same Add a room line, which is what a manager planning tomorrow needs. The board shows one day too, with the same two links, so a room booked in for tomorrow does not turn up in tonight's list.
 - **A room's history**, one click from its row: every change, who made it and when, with Show earlier for a long record. It works for a room that has been removed, and for a room that was removed and put back the same day: the record carries on instead of starting again, because the phone sends a new id for it.
 - **The shift**: every change in the last twelve hours across the whole property, newest first, with a count of what happened. A link on each room jumps to that room's record, and the page walks back or forward a window at a time. A quiet window says when the property was last touched and offers to show that shift. Both views have a decisions and removals filter for when the note edits are noise.
 - **Every room, grouped by state, worst first.** Dirty, then cleaning, ready, inspected, then the maintenance states. Each row is the room, who has it, the note, and who last moved it.
@@ -180,7 +182,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-46 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+51 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 
