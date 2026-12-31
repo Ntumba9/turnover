@@ -48,6 +48,23 @@ function board_state_label(string $state): string
     return BOARD_STATE_LABELS[$state] ?? $state;
 }
 
+/**
+ * Which list a row is on. A room number can be on two lists at once (the room is
+ * dirty and the air conditioner is broken), and a board that shows "Room 2" twice
+ * with nothing to tell them apart reads as a mistake.
+ */
+function board_kind_label(string $kind): string
+{
+    if ($kind === 'maintenance') {
+        return 'Maintenance';
+    }
+    if ($kind === 'housekeeping') {
+        return 'Housekeeping';
+    }
+
+    return ucfirst($kind);
+}
+
 function board_clock(string $iso, DateTimeZone $zone): string
 {
     try {
@@ -163,8 +180,22 @@ function board_group_rooms(array $items): array
         }
     }
 
+    // A room number that is on two lists needs saying so on both rows. Counted
+    // across the whole board first, because the two rows sit in different groups.
+    $seen = [];
+    foreach ($groups as $rooms) {
+        foreach ($rooms as $room) {
+            $key = strtolower(trim($room['room']));
+            $seen[$key] = ($seen[$key] ?? 0) + 1;
+        }
+    }
+
     foreach ($groups as $state => $rooms) {
         usort($rooms, static fn (array $left, array $right): int => strnatcmp($left['room'], $right['room']));
+        foreach ($rooms as $index => $room) {
+            $key = strtolower(trim($room['room']));
+            $rooms[$index]['shared'] = ($seen[$key] ?? 0) > 1;
+        }
         $groups[$state] = $rooms;
     }
     uksort(
@@ -331,7 +362,8 @@ function board_page(
                 $note = mb_substr($note, 0, 147) . '...';
             }
             $html[] = '<li class="room">';
-            $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a></span>';
+            $tag = $room['shared'] === true ? '<span class="kind">' . e(board_kind_label($room['kind'])) . '</span>' : '';
+            $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
             $html[] = '<span class="note">' . e($note) . '</span>';
             $html[] = '<span class="when">' . e(trim($room['actor'] . ' ' . board_clock($room['at'], $zone))) . '</span>';

@@ -177,6 +177,25 @@ check('the person with the most rooms comes first', strpos($holdingPage, 'Nomsa 
 check('unassigned comes last', strpos($holdingPage, 'Lerato 1') < strpos($holdingPage, 'unassigned 1'));
 check('a board with no rooms says nothing about who has them', !contains(board_page(['items' => [], 'conflicts' => []], $config, $zone, null, null, '2026-12-24'), 'unassigned 0'));
 
+echo "\na room number on two lists\n";
+$ticket = room('t1', 'Room 2', 'open', '', 'Air conditioner rattles at night.');
+$ticket['kind'] = 'maintenance';
+$both = [
+    'items' => [
+        room('d1', 'Room 2', 'dirty', 'Lerato', ''),
+        room('d2', 'Room 4', 'dirty', 'Nomsa', ''),
+        $ticket,
+    ],
+    'conflicts' => [],
+];
+$bothPage = board_page($both, $config, $zone, null, null, '2026-12-24');
+check('a room that is on two lists is labelled on both rows', substr_count($bothPage, 'class="kind"') === 2);
+check('the room row says which list it is on', contains($bothPage, 'Room 2</a><span class="kind">Housekeeping</span>'));
+check('the ticket row says which list it is on', contains($bothPage, 'Room 2</a><span class="kind">Maintenance</span>'));
+check('a room number on one list only is not labelled', !contains($bothPage, 'Room 4</a><span class="kind">'));
+check('an ordinary board carries no list labels at all', !contains($holdingPage, 'class="kind"'));
+check('the two lists are still counted as two rooms', contains($bothPage, '3 rooms.'));
+
 echo "\nthe day on the board\n";
 $tomorrowRoom = $state['items'][0];
 $tomorrowRoom['id'] = 'tomorrow-room';
