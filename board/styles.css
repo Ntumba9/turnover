@@ -304,3 +304,15 @@ body {
 .timeline .what a:hover {
     border-bottom-color: var(--ink);
 }
+
+/* A room on the board is a link to its record, but it should read as the room's
+   name rather than as a blue web link. */
+.rooms .name a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+}
+
+.rooms .name a:hover {
+    border-bottom-color: var(--ink);
+}
