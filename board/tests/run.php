@@ -161,6 +161,22 @@ check('the shift can be walked back a window at a time', contains($shiftPage, 'T
 check('a window that ended in the past offers the one after it', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'The 12 hours after'));
 check('the filter keeps the window it was on', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'decisions', 12, new DateTimeImmutable('2026-12-29T12:00:00+02:00')), 'only=decisions'));
 
+echo "\nwho is holding what\n";
+$holding = [
+    'items' => [
+        room('h1', 'Room 1', 'dirty', 'Nomsa', ''),
+        room('h2', 'Room 2', 'dirty', 'Nomsa', ''),
+        room('h3', 'Room 3', 'ready', 'Lerato', ''),
+        room('h4', 'Room 4', 'dirty', '', ''),
+    ],
+    'conflicts' => [],
+];
+$holdingPage = board_page($holding, $config, $zone, null, null, '2026-12-24');
+check('the board says who is holding rooms', contains($holdingPage, 'Nomsa 2, Lerato 1, unassigned 1'));
+check('the person with the most rooms comes first', strpos($holdingPage, 'Nomsa 2') < strpos($holdingPage, 'Lerato 1'));
+check('unassigned comes last', strpos($holdingPage, 'Lerato 1') < strpos($holdingPage, 'unassigned 1'));
+check('a board with no rooms says nothing about who has them', !contains(board_page(['items' => [], 'conflicts' => []], $config, $zone, null, null, '2026-12-24'), 'unassigned 0'));
+
 echo "\nthe day on the board\n";
 $tomorrowRoom = $state['items'][0];
 $tomorrowRoom['id'] = 'tomorrow-room';

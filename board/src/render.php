@@ -279,6 +279,19 @@ function board_page(
 
     $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
 
+    // The handover question: who is still holding rooms, and how many. Read from
+    // the grouped rooms, which are the ones with a plain assignee on them.
+    $flat = [];
+    foreach ($groups as $group) {
+        foreach ($group['rooms'] as $room) {
+            $flat[] = $room;
+        }
+    }
+    $holding = board_holding($flat);
+    if ($holding !== '') {
+        $html[] = '<p class="quiet holding">' . e($holding) . '</p>';
+    }
+
     $dayLabel = $day === $today ? 'Today' : ($day === $tomorrow ? 'Tomorrow' : board_day_label($day));
     $before = (new DateTimeImmutable($day))->sub(new DateInterval('P1D'))->format('Y-m-d');
     $after = (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d');
@@ -337,6 +350,44 @@ function board_page(
     $html[] = '</html>';
 
     return implode("\n", $html);
+}
+
+/**
+ * Who is holding what, in one line: the question at a handover, and the one the
+ * board could not answer while it only counted states.
+ */
+function board_holding(array $rooms): string
+{
+    $counts = [];
+    foreach ($rooms as $room) {
+        if (!is_array($room)) {
+            continue;
+        }
+        $who = trim((string) ($room['assignee'] ?? ''));
+        $name = $who === '' ? 'unassigned' : $who;
+        $counts[$name] = ($counts[$name] ?? 0) + 1;
+    }
+    if ($counts === []) {
+        return '';
+    }
+    // The people with the most rooms first, and the unassigned last: that is the
+    // order someone reads when they are looking for what still needs a name.
+    uksort($counts, static function (string $left, string $right) use ($counts): int {
+        if ($left === 'unassigned') {
+            return 1;
+        }
+        if ($right === 'unassigned') {
+            return -1;
+        }
+
+        return $counts[$right] <=> $counts[$left] ?: strcmp($left, $right);
+    });
+    $parts = [];
+    foreach ($counts as $name => $count) {
+        $parts[] = $name . ' ' . $count;
+    }
+
+    return implode(', ', $parts);
 }
 
 /** A day as a person says it, falling back to the date as given. */

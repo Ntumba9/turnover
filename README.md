@@ -169,6 +169,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 - **The shift**: every change in the last twelve hours across the whole property, newest first, with a count of what happened. A link on each room jumps to that room's record, and the page walks back or forward a window at a time. A quiet window says when the property was last touched and offers to show that shift. Both views have a decisions and removals filter for when the note edits are noise.
 - **Every room, grouped by state, worst first.** Dirty, then cleaning, ready, inspected, then the maintenance states. Each row is the room, who has it, the note, and who last moved it.
 - **A summary line** the person walking past can read: "6 rooms. 3 dirty. 1 being cleaned. 1 needs a decision."
+- **Who is holding what**, under it: "Nomsa 3, Lerato 2, unassigned 2". That is the handover question, and it was the one thing the board could not answer while it only counted states.
 - **It refreshes itself** every 60 seconds with a meta refresh, so a screen left on shows the current board with no JavaScript and no tab left open.
 
 ### When the API is down
@@ -183,7 +184,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-56 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, and a whole day of the record with its own stepper, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+61 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, and who is holding rooms with the unassigned last, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 
