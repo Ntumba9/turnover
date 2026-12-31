@@ -138,6 +138,12 @@ check('it says how much happened', contains($shiftPage, '2 changes. 1 status mov
 check('a removal is on the shift too', contains($shiftPage, 'Thabo removed the room'));
 check('a room on the shift links to its record', contains($shiftPage, 'history.php?id=a'));
 check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
+$dayPage = board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30');
+check('a day of the record says which day it is', contains($dayPage, '<h1>30 December</h1>'));
+check('a day steps to the days either side', contains($dayPage, 'shift.php?day=2026-12-29') && contains($dayPage, 'shift.php?day=2026-12-31'));
+check('and offers the rolling window back', contains($dayPage, 'The last 12 hours'));
+check('the rolling window is still the default', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'The last 12 hours'));
+
 check('an unreachable server says so on the shift page', contains(board_shift_page(null, 'connection refused', $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'the shift cannot be read right now'));
 
 $quiet = board_shift_page(
@@ -169,6 +175,7 @@ $nextDay = board_page($twoDays, $config, $zone, null, null, '2026-12-25');
 check('another day shows that day instead', contains($nextDay, 'Room 8') && !contains($nextDay, 'Room 4'));
 check('a room from another day does not count towards the summary', contains($nextDay, '1 room.'));
 check('the board offers both days', contains($dayPage, 'index.php?day=') && contains($dayPage, 'Tomorrow'));
+check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
 echo "\nwhen the server is down\n";

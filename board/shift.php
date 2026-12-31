@@ -17,8 +17,18 @@ $now = new DateTimeImmutable('now', $zone);
 $only = ($_GET['only'] ?? '') === 'decisions' ? 'decisions' : 'all';
 $hours = max(1, min(48, (int) ($_GET['hours'] ?? 12)));
 
-$to = $now;
-if (isset($_GET['to']) && $_GET['to'] !== '') {
+$day = null;
+$asked = isset($_GET['day']) ? (string) $_GET['day'] : '';
+if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $asked) === 1) {
+    // A whole day, not a window: the question a manager asks the morning after.
+    $day = $asked;
+    $start = new DateTimeImmutable($day . ' 00:00:00', $zone);
+    $to = $start->add(new DateInterval('P1D'));
+    $hours = 24;
+}
+
+$to = $to ?? $now;
+if ($day === null && isset($_GET['to']) && $_GET['to'] !== '') {
     try {
         $asked = new DateTimeImmutable((string) $_GET['to'], $zone);
         // A window that starts in the future has nothing to show, so it is not offered.
@@ -27,7 +37,7 @@ if (isset($_GET['to']) && $_GET['to'] !== '') {
         $to = $now;
     }
 }
-$from = $to->sub(new DateInterval('PT' . $hours . 'H'));
+$from = $day !== null ? new DateTimeImmutable($day . ' 00:00:00', $zone) : $to->sub(new DateInterval('PT' . $hours . 'H'));
 $query = '?from=' . rawurlencode($from->format(DATE_ATOM)) . '&to=' . rawurlencode($to->format(DATE_ATOM));
 if ($only === 'decisions') {
     $query .= '&fields=status,record';
@@ -43,4 +53,4 @@ try {
 
 header('content-type: text/html; charset=utf-8');
 header('cache-control: no-store');
-echo board_shift_page($shift, $error, $config, $zone, $now, $only, $hours, $to);
+echo board_shift_page($shift, $error, $config, $zone, $now, $only, $hours, $to, $day);

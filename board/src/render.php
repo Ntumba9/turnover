@@ -258,7 +258,7 @@ function board_page(
 
     $html[] = '<header class="head">';
     $html[] = '<div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>Turnover</h1></div>';
-    $html[] = '<p class="stamp"><a class="back" href="shift.php">The shift</a> &nbsp; ' . ($updated !== '' ? 'Updated ' . e($updated) : 'Not updated yet') . '</p>';
+    $html[] = '<p class="stamp"><a class="back" href="shift.php">The shift</a> &nbsp; <a class="back" href="shift.php?day=' . e($day) . '">The day</a> &nbsp; ' . ($updated !== '' ? 'Updated ' . e($updated) : 'Not updated yet') . '</p>';
     $html[] = '</header>';
 
     if ($staleAt !== null) {
@@ -446,15 +446,18 @@ function board_shift_page(
     string $only,
     int $hours,
     ?DateTimeImmutable $to = null,
+    ?string $day = null,
 ): string {
     $title = (string) ($config['title'] ?? '');
+    $dayName = $day === null ? '' : board_day_label($day);
     $html = [];
     $html[] = '<!doctype html><html lang="en"><head><meta charset="utf-8">';
     $html[] = '<meta name="viewport" content="width=device-width, initial-scale=1">';
     $html[] = '<meta http-equiv="refresh" content="' . (int) ($config['refresh'] ?? 60) . '">';
-    $html[] = '<title>The shift</title>';
+    $html[] = '<title>' . ($day === null ? 'The shift' : e($dayName)) . '</title>';
     $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
-    $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>The last ' . (int) $hours . ' hours</h1></div>';
+    $heading = $day === null ? 'The last ' . (int) $hours . ' hours' : $dayName;
+    $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>' . e($heading) . '</h1></div>';
     $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
     $at = $to === null ? $now : $to;
     $at = $at->setTimezone($zone);
@@ -464,6 +467,15 @@ function board_shift_page(
         return 'shift.php?to=' . rawurlencode($instant->format(DATE_ATOM)) . '&amp;hours=' . (int) $hours . '&amp;only=' . $only;
     };
     $html[] = '<p class="quiet"><a class="back" href="' . e($link($at, 'all', $hours)) . '">Everything</a> &nbsp; <a class="back" href="' . e($link($at, 'decisions', $hours)) . '">Decisions and removals only</a></p>';
+    if ($day !== null) {
+        $before = (new DateTimeImmutable($day))->sub(new DateInterval('P1D'))->format('Y-m-d');
+        $after = (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d');
+        $html[] = '<p class="quiet days">';
+        $html[] = '<a class="back" href="shift.php?day=' . e($before) . '&amp;only=' . e($only) . '">&larr; ' . e(board_day_label($before)) . '</a>';
+        $html[] = ' &nbsp; <a class="back" href="shift.php?day=' . e($after) . '&amp;only=' . e($only) . '">' . e(board_day_label($after)) . ' &rarr;</a>';
+        $html[] = ' &nbsp; <a class="back" href="' . e($link($now, $only, 12)) . '">The last 12 hours</a>';
+        $html[] = '</p>';
+    }
 
     if ($error !== null) {
         $html[] = '<p class="banner">The server is not answering, so the shift cannot be read right now.</p>';
@@ -504,11 +516,15 @@ function board_shift_page(
         $html[] = e((string) ($change['actor'] ?? 'somebody')) . ' ' . e(board_change_line($change)) . '</span></li>';
     }
     $html[] = '</ul>';
-    $html[] = '<p class="quiet"><a class="back" href="' . e($link($earlier, $only, $hours)) . '">The ' . (int) $hours . ' hours before</a>';
-    if ($later < $now) {
-        $html[] = ' &nbsp; <a class="back" href="' . e($link($later, $only, $hours)) . '">The ' . (int) $hours . ' hours after</a>';
+    // On a day, the day stepper at the top is the navigation; a second set of
+    // window links underneath would just be a different way to say the same thing.
+    if ($day === null) {
+        $html[] = '<p class="quiet"><a class="back" href="' . e($link($earlier, $only, $hours)) . '">The ' . (int) $hours . ' hours before</a>';
+        if ($later < $now) {
+            $html[] = ' &nbsp; <a class="back" href="' . e($link($later, $only, $hours)) . '">The ' . (int) $hours . ' hours after</a>';
+        }
+        $html[] = '</p>';
     }
-    $html[] = '</p>';
     $html[] = '</main></body></html>';
 
     return implode("\n", $html);
