@@ -169,6 +169,7 @@ $nextDay = board_page($twoDays, $config, $zone, null, null, '2026-12-25');
 check('another day shows that day instead', contains($nextDay, 'Room 8') && !contains($nextDay, 'Room 4'));
 check('a room from another day does not count towards the summary', contains($nextDay, '1 room.'));
 check('the board offers both days', contains($dayPage, 'index.php?day=') && contains($dayPage, 'Tomorrow'));
+check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');

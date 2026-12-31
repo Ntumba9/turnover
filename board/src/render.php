@@ -280,12 +280,17 @@ function board_page(
     $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
 
     $dayLabel = $day === $today ? 'Today' : ($day === $tomorrow ? 'Tomorrow' : board_day_label($day));
-    $html[] = '<p class="quiet days">' . e($dayLabel) . ' &nbsp;';
+    $before = (new DateTimeImmutable($day))->sub(new DateInterval('P1D'))->format('Y-m-d');
+    $after = (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d');
+    $html[] = '<p class="quiet days">';
+    $html[] = '<a class="back" href="index.php?day=' . e($before) . '">&larr; ' . e(board_day_label($before)) . '</a>';
+    $html[] = ' &nbsp; <span class="day-now">' . e($dayLabel) . '</span> &nbsp; ';
+    $html[] = '<a class="back" href="index.php?day=' . e($after) . '">' . e(board_day_label($after)) . ' &rarr;</a>';
     if ($day !== $today) {
-        $html[] = '<a class="back" href="index.php?day=' . e($today) . '">Today</a> &nbsp;';
+        $html[] = ' &nbsp; <a class="back" href="index.php?day=' . e($today) . '">Today</a>';
     }
     if ($day !== $tomorrow) {
-        $html[] = '<a class="back" href="index.php?day=' . e($tomorrow) . '">Tomorrow</a>';
+        $html[] = ' &nbsp; <a class="back" href="index.php?day=' . e($tomorrow) . '">Tomorrow</a>';
     }
     $html[] = '</p>';
 

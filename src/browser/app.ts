@@ -995,7 +995,20 @@ class App {
         const ahead = addDays(today, 1);
         const chosen = this.currentDay();
         const days = [...new Set([today, ahead, ...this.days()])].sort();
-        const bar = el('div', { class: 'daybar' });
+        const bar = el(
+            'div',
+            { class: 'daybar' },
+            el(
+                'button',
+                {
+                    class: 'chip step',
+                    'data-focus': 'day-before',
+                    'aria-label': `The day before ${readDate(chosen)}`,
+                    onclick: () => this.pickDay(addDays(chosen, -1)),
+                },
+                '\u2190',
+            ),
+        );
         for (const day of days) {
             const label = day === today ? 'Today' : day === ahead ? 'Tomorrow' : readDate(day);
             bar.append(
@@ -1010,6 +1023,18 @@ class App {
                 ),
             );
         }
+        bar.append(
+            el(
+                'button',
+                {
+                    class: 'chip step',
+                    'data-focus': 'day-after',
+                    'aria-label': `The day after ${readDate(chosen)}`,
+                    onclick: () => this.pickDay(addDays(chosen, 1)),
+                },
+                '\u2192',
+            ),
+        );
         return bar;
     }
 

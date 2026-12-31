@@ -163,7 +163,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it and when. A removal reads as a removal.
-- **One day at a time.** The phone works a day: Today and Tomorrow sit at the top of the list, the rooms below are that day's, and a room added there belongs to the day being worked. A day with nothing booked in says so and offers the same Add a room line, which is what a manager planning tomorrow needs. The board shows one day too, with the same two links, so a room booked in for tomorrow does not turn up in tonight's list.
+- **One day at a time.** The phone works a day: Today and Tomorrow sit at the top of the list, the rooms below are that day's, and a room added there belongs to the day being worked. A day with nothing booked in says so and offers the same Add a room line, which is what a manager planning tomorrow needs. The board shows one day too, with the day before and the day after either side of it, so a room booked in for tomorrow does not turn up in tonight's list.
 - **A room's history**, one click from its row: every change, who made it and when, with Show earlier for a long record. It works for a room that has been removed, and for a room that was removed and put back the same day: the record carries on instead of starting again, because the phone sends a new id for it.
 - **The shift**: every change in the last twelve hours across the whole property, newest first, with a count of what happened. A link on each room jumps to that room's record, and the page walks back or forward a window at a time. A quiet window says when the property was last touched and offers to show that shift. Both views have a decisions and removals filter for when the note edits are noise.
 - **Every room, grouped by state, worst first.** Dirty, then cleaning, ready, inspected, then the maintenance states. Each row is the room, who has it, the note, and who last moved it.
@@ -182,7 +182,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-51 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+52 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, and stepping a day either way, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 

@@ -316,3 +316,8 @@ body {
 .rooms .name a:hover {
     border-bottom-color: var(--ink);
 }
+
+/* The day the board is showing, between the day before it and the day after. */
+.days .day-now {
+    color: var(--ink);
+}
