@@ -156,6 +156,8 @@ php -S 0.0.0.0:8080                # any host with PHP 8: shared hosting, a Pi, 
 
 Point the web root at `board/` and that is the whole install. `TURNOVER_API` in the environment overrides the config for a quick check.
 
+Which rooms it reads: the board shows the shared set, the rooms the seed put there. The example config points at `npm run demo` on your machine, where the board and the phones move together. The public demo at `turnover-alpha.vercel.app` gives each visitor their own copy of the rooms, so a board pointed at that link shows the seeded rooms and will not follow what a visitor does on their phone.
+
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it and when. A removal reads as a removal.
