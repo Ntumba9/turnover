@@ -207,11 +207,47 @@ $dayPage = board_page($twoDays, $config, $zone, null, null, '2026-12-24');
 check('the board shows the day it was asked for', contains($dayPage, 'Room 4') && !contains($dayPage, 'Room 8'));
 check('and says which day that is', contains($dayPage, '24 December'));
 $nextDay = board_page($twoDays, $config, $zone, null, null, '2026-12-25');
-check('another day shows that day instead', contains($nextDay, 'Room 8') && !contains($nextDay, 'Room 4'));
+check('another day shows that day instead', contains($nextDay, 'Room 8') && substr_count($nextDay, '<li class="room">') === 1);
 check('a room from another day does not count towards the summary', contains($nextDay, '1 room.'));
 check('the board offers both days', contains($dayPage, 'index.php?day=') && contains($dayPage, 'Tomorrow'));
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
+
+echo "\nwhat yesterday did not finish\n";
+$yesterday = [
+    'items' => [
+        room('y1', 'Room 6', 'dirty', 'Nomsa', ''),
+        room('y2', 'Room 1', 'ready', 'Nomsa', ''),
+        room('y3', 'Room 2', 'inspected', 'Lerato', ''),
+    ],
+    'conflicts' => [],
+];
+$yesterday['items'][0]['serviceDate'] = '2026-12-23';
+$yesterday['items'][1]['serviceDate'] = '2026-12-23';
+$yesterday['items'][2]['serviceDate'] = '2026-12-23';
+$yesterday['items'][] = room('t1', 'Room 7', 'dirty', 'Lerato', '');
+$leftPage = board_page($yesterday, $config, $zone, null, null, '2026-12-24');
+check('a room nobody finished yesterday is named on today', contains($leftPage, 'Room 6 was not finished on 23 December'));
+check('a room that was finished is not named', !contains($leftPage, 'Room 1 was not finished'));
+check('and the line links to that day', contains($leftPage, 'index.php?day=2026-12-23'));
+$cleanBefore = $yesterday;
+$cleanBefore['items'] = [room('t1', 'Room 7', 'dirty', 'Lerato', '')];
+check('a day with nothing left over says nothing', !contains(board_page($cleanBefore, $config, $zone, null, null, '2026-12-24'), 'not finished'));
+$many = ['items' => [], 'conflicts' => []];
+foreach (range(1, 7) as $n) {
+    $manyItem = room('m' . $n, 'Room ' . $n, 'dirty', 'Nomsa', '');
+    $manyItem['serviceDate'] = '2026-12-23';
+    $many['items'][] = $manyItem;
+}
+$manyPage = board_page($many, $config, $zone, null, null, '2026-12-24');
+check('more than five left over are counted rather than listed', contains($manyPage, 'Room 1, Room 2, Room 3, Room 4, Room 5 and 2 more were not finished on 23 December'));
+$two = ['items' => [], 'conflicts' => []];
+foreach ([1, 2] as $n) {
+    $twoItem = room('w' . $n, 'Room ' . $n, 'dirty', 'Nomsa', '');
+    $twoItem['serviceDate'] = '2026-12-23';
+    $two['items'][] = $twoItem;
+}
+check('two rooms are joined with and', contains(board_page($two, $config, $zone, null, null, '2026-12-24'), 'Room 1 and Room 2 were not finished on 23 December'));
 
 echo "\na picture in the record\n";
 $photoId = '3f1b8c4e-9a2d-4b71-8f6a-2c5d7e9b1a30';

@@ -102,6 +102,14 @@ body {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.quiet.left {
+    max-width: 90ch;
+}
+
+.left a {
+    white-space: nowrap;
+}
+
 .quiet {
     margin: 18px 0 0;
     font-size: 17px;

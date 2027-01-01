@@ -94,6 +94,49 @@ function board_moment(DateTimeImmutable $at, DateTimeZone $zone, DateTimeImmutab
     return $at->format('j F') . ' at ' . $at->format('H:i');
 }
 
+/** Names as a person says them: one, one and two, one, two and three. */
+function board_list(array $names): string
+{
+    $names = array_values($names);
+    $count = count($names);
+    if ($count === 0) {
+        return '';
+    }
+    if ($count === 1) {
+        return $names[0];
+    }
+    $last = array_pop($names);
+
+    return implode(', ', $names) . ' and ' . $last;
+}
+
+/**
+ * The rooms the day before ended without finishing: still dirty, still being
+ * cleaned, or a ticket nobody closed. A day's list is its own, so a room nobody
+ * got to does not follow itself forward; somebody has to see it and decide.
+ *
+ * @return list<array{room: string, state: string}>
+ */
+function board_left_over(array $items, string $day): array
+{
+    $unfinished = ['dirty', 'cleaning', 'open', 'in_progress', 'blocked'];
+    $left = [];
+    foreach ($items as $item) {
+        if (!is_array($item) || (string) ($item['serviceDate'] ?? '') !== $day) {
+            continue;
+        }
+        $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
+        $state = (string) ($fields['status']['value'] ?? '');
+        if (!in_array($state, $unfinished, true)) {
+            continue;
+        }
+        $left[] = ['room' => (string) ($item['room'] ?? 'Room'), 'state' => $state];
+    }
+    usort($left, static fn (array $a, array $b): int => strnatcmp($a['room'], $b['room']));
+
+    return $left;
+}
+
 /**
  * A picture as a thumbnail that opens full size, or nothing when the value is not
  * a photo id. The id comes from the API and ends up in a URL, so it is checked here
@@ -297,11 +340,13 @@ function board_page(
     $tomorrow = (new DateTimeImmutable('now', $zone))->add(new DateInterval('P1D'))->format('Y-m-d');
     $day = $day === null || $day === '' ? $today : $day;
 
+    $allItems = [];
     if (is_array($state)) {
         foreach ($state['items'] as $item) {
             if (!is_array($item) || !isset($item['id'])) {
                 continue;
             }
+            $allItems[] = $item;
             // A room belongs to a day. The board shows one day, because the person
             // reading it is working that day and a list that mixes them is no use.
             $date = isset($item['serviceDate']) ? (string) $item['serviceDate'] : '';
@@ -385,6 +430,20 @@ function board_page(
         $html[] = ' &nbsp; <a class="back" href="index.php?day=' . e($tomorrow) . '">Tomorrow</a>';
     }
     $html[] = '</p>';
+
+    // What the day before did not finish. A room nobody got to is the first thing
+    // a manager needs to know in the morning, and it is not on this day's list.
+    $leftOver = board_left_over($allItems, $before);
+    if ($leftOver !== []) {
+        $names = array_map(static fn (array $room): string => $room['room'], $leftOver);
+        $shown = array_slice($names, 0, 5);
+        $rest = count($names) - count($shown);
+        $list = $rest > 0 ? implode(', ', $shown) . ' and ' . $rest . ' more' : board_list($shown);
+        $line = count($names) === 1
+            ? $list . ' was not finished on ' . board_day_label($before)
+            : $list . ' were not finished on ' . board_day_label($before);
+        $html[] = '<p class="quiet left">' . e($line) . '. <a class="back" href="index.php?day=' . e($before) . '">Show that day</a></p>';
+    }
 
     if ($conflicts !== []) {
         $html[] = '<section class="conflicts">';
