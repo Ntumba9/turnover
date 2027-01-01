@@ -105,9 +105,10 @@ $removal = [
     'actor' => 'Nomsa',
     'createdAt' => '2026-12-24T07:20:00.000Z',
 ];
-$line = board_conflict_line($removal, [], $zone);
+$line = board_conflict_line($removal, [], $zone, new DateTimeImmutable('2026-12-24T12:00:00+02:00'));
 check('a removal reads as a removal', contains($line, 'was removed by Nomsa'));
 check('and says what moved after it', contains($line, 'note by Thabo'));
+check('a removal waiting for a decision says how long it has waited', contains($line, 'Waiting since 09:20, 2h ago'));
 
 echo "\nthe history of one room\n";
 $entries = [

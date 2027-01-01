@@ -203,12 +203,16 @@ function board_value(mixed $value): string
  * conflict names the field and both values; a removal names what moved after the
  * phone last looked, because there is no field value to compare.
  */
-function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone): string
+function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone, DateTimeImmutable $now): string
 {
     $room = $rooms[$conflict['itemId'] ?? ''] ?? null;
     $name = is_array($room) ? (string) ($room['room'] ?? 'A room') : 'A room';
     $actor = (string) ($conflict['actor'] ?? 'somebody');
-    $since = board_clock((string) ($conflict['createdAt'] ?? ''), $zone);
+    $at = (string) ($conflict['createdAt'] ?? '');
+    $since = board_clock($at, $zone);
+    // How long somebody has been waiting for a decision, not only when it started.
+    $age = board_age($at, $zone, $now);
+    $waiting = $age === '' ? $since : $since . ', ' . $age;
     $field = (string) ($conflict['field'] ?? '');
 
     if ($field === 'record') {
@@ -223,7 +227,7 @@ function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone):
         }
         $what = $changed === [] ? 'the room changed after that phone last synced' : implode(', ', $changed);
 
-        return sprintf('%s was removed by %s, but %s.', $name, $actor, $what);
+        return sprintf('%s was removed by %s, but %s. Waiting since %s.', $name, $actor, $what, $waiting);
     }
 
     return sprintf(
@@ -233,7 +237,7 @@ function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone):
         $actor,
         board_value($conflict['mine'] ?? null),
         board_value($conflict['theirs'] ?? null),
-        $since,
+        $waiting,
     );
 }
 
@@ -460,7 +464,7 @@ function board_page(
             if (!is_array($conflict)) {
                 continue;
             }
-            $html[] = '<li>' . e(board_conflict_line($conflict, $rooms, $zone)) . '</li>';
+            $html[] = '<li>' . e(board_conflict_line($conflict, $rooms, $zone, $now)) . '</li>';
         }
         $html[] = '</ul>';
         $html[] = '</section>';
