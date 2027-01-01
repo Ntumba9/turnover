@@ -6,6 +6,8 @@ passed in rather than read, so the tests can pin a day.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Iterable, Mapping
 
@@ -71,6 +73,7 @@ def build_report(
 
     change_lines: list[ChangeLine] = []
     removals: list[RemovalLine] = []
+    removed_at: dict[str, int] = {}
     for change in changes:
         if not (start <= change.at < end):
             continue
@@ -88,6 +91,15 @@ def build_report(
                         at=change.at,
                     )
                 )
+                removed_at[change.item_id] = len(removals) - 1
+            elif isinstance(change.value, dict) and change.value.get("deleted") is False:
+                # The room came back in the same shift: it is not gone, and a handover
+                # that says it is would send somebody looking for a room that is there.
+                index = removed_at.pop(change.item_id, None)
+                if index is not None:
+                    removals[index] = replace(
+                        removals[index], put_back_at=change.at, put_back_actor=change.actor
+                    )
             continue
         # A tombstone's field writes are noise; the removal line says it once.
         if change.item_id not in live:

@@ -74,6 +74,10 @@ class RemovalLine:
     kind: str
     actor: str
     at: datetime
+    #: A room removed by mistake and put back in the same shift is not a removal
+    #: to report as one: the line says who brought it back and when.
+    put_back_at: datetime | None = None
+    put_back_actor: str = ""
 
 
 @dataclass(frozen=True)

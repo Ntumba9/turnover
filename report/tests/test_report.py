@@ -109,6 +109,37 @@ class BuildReportTest(unittest.TestCase):
         self.assertEqual([line.room for line in report.removals], ["Room 6"])
         self.assertEqual(report.changes, [])
 
+    def test_a_room_removed_and_put_back_in_the_same_shift_is_not_reported_as_gone(self):
+        back = item("Room 6")
+        tombstone = Change(
+            seq=9,
+            item_id="id-Room 6",
+            field="record",
+            value={"deleted": True, "room": "Room 6", "kind": "housekeeping"},
+            rev=0,
+            actor="Thabo",
+            at=at(12),
+        )
+        restore = Change(
+            seq=12,
+            item_id="id-Room 6",
+            field="record",
+            value={"deleted": False, "room": "Room 6", "kind": "housekeeping"},
+            rev=0,
+            actor="Nomsa",
+            at=at(13),
+        )
+        report = self.build(items=[item("Room 4"), back], changes=[tombstone, restore], item_lookup={"id-Room 6": back})
+        self.assertEqual(len(report.removals), 1)
+        self.assertEqual(report.removals[0].put_back_at, at(13))
+        self.assertEqual(report.removals[0].put_back_actor, "Nomsa")
+
+        from turnover_report.render import render
+
+        text = render(report)
+        self.assertIn("Room 6 removed by Thabo", text)
+        self.assertIn("put back by Nomsa at 13:00", text)
+
     def test_a_tombstone_names_the_room_it_removed(self):
         tombstone = Change(
             seq=9,

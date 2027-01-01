@@ -84,7 +84,13 @@ def render(report: Report) -> str:
         lines.append("## Removed")
         lines.append("")
         for removal in report.removals:
-            lines.append(f"- {clock(removal.at)} · {removal.room} removed by {removal.actor}")
+            if removal.put_back_at is not None:
+                lines.append(
+                    f"- {clock(removal.at)} · {removal.room} removed by {removal.actor}, "
+                    f"put back by {removal.put_back_actor} at {clock(removal.put_back_at)}"
+                )
+            else:
+                lines.append(f"- {clock(removal.at)} · {removal.room} removed by {removal.actor}")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
