@@ -8,6 +8,7 @@ import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, IdbRemo
 import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
 import { pruneRemoved, type RemovedRoom } from '../domain/removed.js';
+import { waitingLine } from '../domain/waiting.js';
 import { shrinkPhoto } from './photos.js';
 
 type Role = 'housekeeping' | 'front-desk';
@@ -45,8 +46,15 @@ const FIELD_LABEL: Record<string, string> = {
     assignee: 'Assigned to',
     note: 'Note',
     priority: 'Priority',
+    photo: 'Picture',
     record: 'Removed',
 };
+
+/** A picture field holds an id nobody wants to read; what matters is which way it went. */
+function fieldValue(field: string, value: string): string {
+    if (field !== 'photo') return value;
+    return value === 'null' || value === '' ? 'removed' : 'added';
+}
 
 const STATUS_LABEL: Record<string, string> = {
     dirty: 'Dirty',
@@ -168,6 +176,8 @@ class App {
     private syncOn = true;
     private conflicts: ServerConflict[] = [];
     private queued: PendingOp[] = [];
+    /** Pictures taken on this phone that the server has not got yet. */
+    private picturesWaiting: PendingPhoto[] = [];
     private entries: LogEntry[] = [];
     private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
     /** Whether this phone is showing only its owner's rooms. Off until somebody asks. */
@@ -306,6 +316,7 @@ class App {
 
     private async refresh(): Promise<void> {
         this.queued = await this.outbox.pending();
+        this.picturesWaiting = await this.photos.pending();
         this.entries = await this.log.list();
         this.askForBackgroundFlush();
     }
@@ -316,7 +327,7 @@ class App {
      * drive home and a note landing when somebody next opens the app.
      */
     private askForBackgroundFlush(): void {
-        if (this.queued.length === 0) return;
+        if (this.queued.length === 0 && this.picturesWaiting.length === 0) return;
         const registration = this.backgroundFlush as (ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }) | null;
         if (!registration?.sync) return;
         void registration.sync.register('turnover-flush').catch(() => {
@@ -382,6 +393,7 @@ class App {
             lastSync: this.lastSync ? clock(this.lastSync) : '',
             conflicts: this.conflicts.map((conflict) => [conflict.id, conflict.currentRev]),
             queued: this.queued.map((entry) => [entry.op.opId, JSON.stringify(entry.op)]),
+            pictures: this.picturesWaiting.map((picture) => picture.id),
             entries: this.entries.map((entry) => entry.id ?? entry.at),
             items,
         });
@@ -1185,9 +1197,9 @@ class App {
     }
 
     private syncbar(): HTMLElement {
-        const waiting = this.queued.length;
+        const waiting = this.queued.length + this.picturesWaiting.length;
+        const pending = waitingLine({ changes: this.queued.length, pictures: this.picturesWaiting.length });
         let line: string;
-        const pending = `${waiting} change${waiting === 1 ? '' : 's'} waiting`;
         if (!this.syncOn) line = waiting === 0 ? 'Offline. Nothing waiting.' : `Offline. ${pending}.`;
         else if (this.syncError) {
             const waitingPart = waiting === 0 ? '' : ` ${pending}.`;
@@ -1828,14 +1840,21 @@ class App {
                 'button',
                 { class: 'panel-head', 'data-focus': 'panel-toggle', onclick: () => { this.panelOpen = !this.panelOpen; this.render(); } },
                 el('span', { class: 'panel-title' }, 'Sync panel'),
-                el('span', { class: 'panel-count' }, this.queued.length === 0 ? `${opsSent} sent` : `${this.queued.length} queued, ${opsSent} sent`),
+                el(
+                    'span',
+                    { class: 'panel-count' },
+                    this.queued.length + this.picturesWaiting.length === 0
+                        ? `${opsSent} sent`
+                        : `${this.queued.length + this.picturesWaiting.length} queued, ${opsSent} sent`,
+                ),
                 el('span', { class: 'chev' }, this.panelOpen ? 'Hide' : 'Show'),
             ),
         );
         if (!this.panelOpen) return section;
 
-        section.append(el('h3', { class: 'label' }, `Waiting to send (${this.queued.length})`));
-        if (this.queued.length === 0) section.append(el('p', { class: 'empty' }, 'Nothing waiting.'));
+        const waitingCount = this.queued.length + this.picturesWaiting.length;
+        section.append(el('h3', { class: 'label' }, `Waiting to send (${waitingCount})`));
+        if (waitingCount === 0) section.append(el('p', { class: 'empty' }, 'Nothing waiting.'));
         for (const entry of this.queued) {
             const op = entry.op;
             const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
@@ -1854,8 +1873,22 @@ class App {
                     'div',
                     { class: 'queue-row' },
                     el('span', { class: 'op' }, shortId(op.opId)),
-                    el('span', { class: 'what' }, `${room}, ${(FIELD_LABEL[field] ?? field).toLowerCase()}: ${value}`),
+                    el('span', { class: 'what' }, `${room}, ${(FIELD_LABEL[field] ?? field).toLowerCase()}: ${fieldValue(field, value)}`),
                     el('span', { class: 'when' }, written ? clock(written) : ''),
+                ),
+            );
+        }
+        // A picture is not an operation: it has its own queue, and the person who
+        // took it deserves to see it in the same place as everything else waiting.
+        for (const picture of this.picturesWaiting) {
+            const room = this.local.get(picture.itemId)?.room ?? 'A room';
+            section.append(
+                el(
+                    'div',
+                    { class: 'queue-row' },
+                    el('span', { class: 'op' }, shortId(picture.id)),
+                    el('span', { class: 'what' }, `${room}, picture: waiting to upload`),
+                    el('span', { class: 'when' }, ''),
                 ),
             );
         }
@@ -1873,7 +1906,7 @@ class App {
                     { class: 'what' },
                     entry.kind === 'pulled' || entry.kind === 'error'
                         ? entry.detail
-                        : `${entry.room}, ${(FIELD_LABEL[entry.field] ?? entry.field).toLowerCase()}: ${entry.value}`,
+                        : `${entry.room}, ${(FIELD_LABEL[entry.field] ?? entry.field).toLowerCase()}: ${fieldValue(entry.field, entry.value)}`,
                 ),
                 entry.kind === 'pulled' || entry.kind === 'error'
                     ? null

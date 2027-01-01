@@ -121,7 +121,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 93 tests, 0 failures, about a minute
+npm test              # 94 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -181,6 +181,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 - **Reporting a problem**, from either phone. Whoever finds the broken thing writes it on the room in front of them, picks low, normal or urgent, adds a picture if it helps, and the phone writes a maintenance ticket on that room. The housekeeper is usually the one standing in the room, so making her walk to the desk to say it is how a tap stays dripping until the afternoon. She gets a line back saying it was reported, and the ticket's own badge says whether it has reached the server yet.
 - **Only my rooms**, on a phone that belongs to somebody: the housekeeping phone is Nomsa's, so it offers All 7 and Mine 3 above the list. The counts follow the filter, and it opens on All every time, because a phone that quietly hides work is worse than one that shows too much.
 - **How much is left**, on the phone, in one line under the day's title: "3 dirty, 1 cleaning, 1 ready, 1 inspected, 1 open". Twenty rooms sorted by number say nothing at a glance about how much work is still there; four numbers do, worst state first.
+- **What the phone still owes, in one line.** The bar at the top counts changes and pictures together: "Offline. 1 change and 1 picture waiting." A photograph taken with no signal is not a field write, it has its own queue, and it used to be invisible in the one line that is supposed to tell the truth about what has not gone yet. The sync panel lists it too, as a row of its own, and a picture field reads as "picture: added" rather than as an id.
 - **The queue goes out with the app closed.** A note written in a corridor does not wait for somebody to open the app again: the service worker sends it when the browser has a connection, using the same operation ids, so it lands exactly once. The phone's own copy is loaded first, so the answer from the server is reconciled against it rather than against nothing.
 - **The app itself, on the phone.** A service worker keeps the page and the code it is made of on the device, network first so an online phone always gets the deployed build and the copy is only ever used when there is no network. A phone that reloads in a corridor comes back with its rooms and its queue; a note written there lands on the next sync. Nothing under the API is cached: the rooms have one copy on the device and a second, staler one in the cache would be a lie.
 - **One day at a time.** The phone works a day: Today and Tomorrow sit at the top of the list, the rooms below are that day's, and a room added there belongs to the day being worked. A day with nothing booked in says so and offers the same Add a room line, which is what a manager planning tomorrow needs. The board shows one day too, with the day before and the day after either side of it, so a room booked in for tomorrow does not turn up in tonight's list. A phone left open across midnight moves itself on to the new date, unless somebody has picked a day by hand, in which case it stays where they put it.
