@@ -93,11 +93,11 @@ Each tab is a separate phone: its own IndexedDB database, its own outbox, its ow
 
 The room list is the screen a housekeeper works from: the room, its state, who has it, the note from the last person, and the one thing to do next. Nothing on it is decoration.
 
-![The housekeeping phone's room list: seven rooms, each with its state, its assignee, the note and the next action](screenshots/room-list.png)
+![The housekeeping phone's room list: seven rooms with the counts for the day and the all or mine switch above them, each room with its state, its assignee, the note and the next action](screenshots/room-list.png)
 
-A room opens to the full record: status and who can move it, the assignee, the note, and the way to remove the room. The status change is the only filled button on the screen.
+A room opens to the full record: status and who can move it, the assignee, the note, the way to report a problem to maintenance, and the way to remove the room. The status change is the only filled button on the screen.
 
-![One room on the housekeeping phone: status, assignee, note and the remove action](screenshots/room-detail.png)
+![One room on the housekeeping phone: status, assignee, note, the form that reports a problem to maintenance, and the remove action](screenshots/room-detail.png)
 
 The same phones remove rooms. Open one and use `Remove this room`. If the other phone changed the room after this one last synced, the removal comes back as a decision with what changed and who changed it.
 
