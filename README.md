@@ -6,7 +6,7 @@ Offline-first housekeeping and maintenance for a small lodge. Two phones, no sig
 | --- | --- |
 | ![Housekeeping phone with Room 4 marked Dirty and one change waiting to sync](screenshots/offline.png) | ![Front desk phone showing the conflict card for Room 4's note, with both values and who wrote each](screenshots/conflict.png) |
 
-Both are the running app, captured by a script that drives two browser tabs through the demo below.
+Both are the running app, captured by `scripts/screenshots.mjs`, which drives two browser tabs through the demo below. Every picture in this README comes from that script, so they can be regenerated rather than trusted.
 
 ## The problem
 
@@ -80,7 +80,17 @@ The same build runs on Vercel as a single serverless function with a Neon Postgr
 
 `npm run dev` runs the same service without the demo seed and without the reset route. With no configuration the database is PGlite, Postgres compiled to WebAssembly, kept in `data/pglite`; set `DATABASE_URL` to run against a real Postgres.
 
-### The two tab demo
+#### Making the pictures
+
+```bash
+npm run demo                      # in one terminal
+npm i -D puppeteer-core           # once; the app itself needs no browser
+node scripts/screenshots.mjs      # in another, writes into screenshots/
+```
+
+It cuts the signal on both phones, writes a note on the same room from each, and takes the pictures as the conflict appears and is decided, then does the same for a removal. `CHROME=/path/to/chrome` if Chrome is somewhere unusual, `BASE` if the demo is not on port 4000, `OUT` to write somewhere else.
+
+## The two tab demo
 
 1. Open `http://localhost:4000` and use the two buttons: one tab for the housekeeping phone, one for the front desk.
 2. Turn sync off in both tabs. That is the corridor with no signal.
