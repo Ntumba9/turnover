@@ -385,12 +385,13 @@ body {
     font-weight: 600;
 }
 
+/* Everything that does something looks like something you can press. The phone is
+   used in a corridor by somebody in a hurry: a line of underlined text is not a
+   button, and "Save note" reading as a caption is how a note never gets saved. */
 .btn.secondary {
-    background: none;
-    border-color: transparent;
+    background: var(--surface);
+    border-color: var(--line);
     color: var(--ink);
-    padding-left: 0;
-    padding-right: 10px;
     font-weight: 500;
 }
 
@@ -403,13 +404,14 @@ body {
 
 .btn.ghost {
     align-self: flex-start;
+    margin: 0 0 10px;
+    padding: 13px 18px;
     background: none;
-    border-color: transparent;
+    border: 1px solid var(--line);
     color: var(--ink);
-    padding-left: 0;
+    font-size: 17px;
     font-weight: 500;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    text-decoration: none;
 }
 
 /* In a room row the action is the row's own line, not a button. */
@@ -429,9 +431,8 @@ body {
     margin-top: 14px;
 }
 
-.detail .actions .btn.secondary {
-    min-height: 0;
-    padding: 4px 10px 4px 0;
+.detail .actions .btn {
+    min-height: 46px;
 }
 
 .conflict-card .btn {
@@ -523,13 +524,15 @@ body {
     position: relative;
     display: inline-flex;
     align-items: center;
-    min-height: 46px;
-    padding: 0 4px;
+    justify-content: center;
+    min-height: 50px;
+    padding: 13px 18px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
     color: var(--ink);
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 500;
-    text-decoration: underline;
-    text-underline-offset: 3px;
     cursor: pointer;
 }
 

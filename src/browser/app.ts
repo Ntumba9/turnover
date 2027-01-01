@@ -267,7 +267,20 @@ class App {
                 // Whatever is queued goes out when the browser next has a connection,
                 // whether or not this page is still open.
                 navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
-                    if ((event.data as { type?: string } | null)?.type === 'turnover:flushed') void this.sync();
+                    const data = event.data as { type?: string; results?: { sent?: number }[] } | null;
+                    if (data?.type !== 'turnover:flushed') return;
+                    const sent = (data.results ?? []).reduce((total, entry) => total + (entry.sent ?? 0), 0);
+                    if (sent > 0) {
+                        void this.log.append({
+                            at: new Date().toISOString(),
+                            kind: 'pulled',
+                            room: '',
+                            field: '',
+                            value: '',
+                            detail: `${sent} change${sent === 1 ? '' : 's'} sent while this app was in the background`,
+                        });
+                    }
+                    void this.sync();
                 });
                 this.backgroundFlush = registration;
             })
@@ -567,6 +580,9 @@ class App {
         const missing = pulled.changes.some((change) => !known.has(change.itemId));
         if (missing) await this.fetchItems();
         this.local.mergeChanges(pulled.changes);
+        // The service worker sends the queue when the app is not looking, so the
+        // "waiting" marks have to be reconciled against a queue that is now empty.
+        if ((await this.outbox.pending()).length === 0) this.local.confirmAll();
         for (const change of pulled.changes) this.noteChange(change);
         if (this.selected && !this.local.get(this.selected)) this.selected = null;
         if (pulled.cursor !== this.cursor) {

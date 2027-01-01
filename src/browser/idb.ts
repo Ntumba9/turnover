@@ -232,6 +232,11 @@ export class IdbLocalStore extends LocalStore {
         super.remove(id);
         void this.db.delete(STORE_ITEMS, id);
     }
+
+    override confirmAll(): void {
+        super.confirmAll();
+        for (const item of this.list()) void this.db.put(STORE_ITEMS, item);
+    }
 }
 
 /** What the sync panel shows: what was sent, and what the server did with it. */

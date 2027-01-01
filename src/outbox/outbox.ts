@@ -106,6 +106,21 @@ export class LocalStore {
         }
     }
 
+    /**
+     * Nothing is queued, so nothing can be waiting. A field still marked pending
+     * after that is stale: the queue may have been sent by the service worker while
+     * the app was not looking, and a phone that says "waiting to sync" with an empty
+     * queue is lying about itself.
+     */
+    confirmAll(): void {
+        for (const item of this.items.values()) {
+            for (const field of Object.keys(item.fields) as FieldKey[]) {
+                const current = item.fields[field];
+                if (current) current.pending = false;
+            }
+        }
+    }
+
     /** The room is gone on the server; it goes here too. */
     remove(id: string): void {
         this.items.delete(id);
