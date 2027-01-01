@@ -198,6 +198,7 @@ function board_group_rooms(array $items): array
             'state' => $state,
             'assignee' => (string) ($fields['assignee']['value'] ?? ''),
             'note' => (string) ($fields['note']['value'] ?? ''),
+            'photo' => (string) ($fields['photo']['value'] ?? ''),
             'actor' => (string) ($fields['status']['actor'] ?? ''),
             'at' => (string) ($fields['status']['updatedAt'] ?? ''),
         ];
@@ -393,7 +394,16 @@ function board_page(
             $tag = $room['shared'] === true ? '<span class="kind">' . e(board_kind_label($room['kind'])) . '</span>' : '';
             $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
-            $html[] = '<span class="note">' . e($note) . '</span>';
+            // A ticket with a picture of the problem carries it here. The id is checked
+            // before it goes into the page, because it comes from the API and ends up in a URL.
+            $shot = '';
+            if ($room['photo'] !== '' && board_photo_id($room['photo']) !== null) {
+                $href = 'photo.php?id=' . e($room['photo']);
+                $shot = '<a class="shot" href="' . $href . '" target="_blank" rel="noopener">'
+                    . '<img src="' . $href . '" alt="The picture on this room" width="56" height="56" loading="lazy">'
+                    . '</a>';
+            }
+            $html[] = '<span class="note">' . $shot . e($note) . '</span>';
             // The age is what the reader needs; who moved it and the exact time are
             // one hover away, because the column beside it already names who has it.
             $age = board_age($room['at'], $zone, $now);

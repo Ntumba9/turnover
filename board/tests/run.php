@@ -213,6 +213,24 @@ check('the board offers both days', contains($dayPage, 'index.php?day=') && cont
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
+echo "\na ticket with a picture\n";
+$photoId = '3f1b8c4e-9a2d-4b71-8f6a-2c5d7e9b1a30';
+$pictured = room('p1', 'Room 7', 'open', '', 'Tap is leaking under the basin.');
+$pictured['kind'] = 'maintenance';
+$pictured['fields']['photo'] = ['value' => $photoId, 'rev' => 1, 'actor' => 'Thabo', 'updatedAt' => '2026-12-24T08:00:00.000Z'];
+$picturedPage = board_page(['items' => [$pictured], 'conflicts' => []], $config, $zone, null, null, '2026-12-24');
+check('a ticket with a picture shows it', contains($picturedPage, 'photo.php?id=' . $photoId));
+check('the picture is a thumbnail that opens bigger', contains($picturedPage, '<img src="photo.php?id=' . $photoId . '"') && contains($picturedPage, 'target="_blank"'));
+check('the picture is described for someone who cannot see it', contains($picturedPage, 'alt="The picture on this room"'));
+$bogus = $pictured;
+$bogus['fields']['photo']['value'] = '../../config.php';
+$bogusPage = board_page(['items' => [$bogus], 'conflicts' => []], $config, $zone, null, null, '2026-12-24');
+check('a photo id that is not a uuid never reaches the page', !contains($bogusPage, 'photo.php?id='));
+check('and the note is still shown', contains($bogusPage, 'Tap is leaking under the basin.'));
+check('a room with no picture shows no picture', !contains($holdingPage, 'photo.php?id='));
+check('a photo id is read only as a uuid', board_photo_id($photoId) === $photoId && board_photo_id('../../etc/passwd') === null && board_photo_id('') === null);
+check('a photo id in capitals is the same photo', board_photo_id(strtoupper($photoId)) === $photoId);
+
 echo "\nhow long a room has been waiting\n";
 $now = new DateTimeImmutable('2026-12-24T20:00:00+02:00');
 check('a change from a moment ago reads as just now', board_age('2026-12-24T19:59:40+02:00', $zone, $now) === 'just now');

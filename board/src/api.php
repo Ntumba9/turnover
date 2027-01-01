@@ -64,6 +64,66 @@ function board_fetch(string $base, float $timeout = 5.0): array
     return ['items' => $items['items'], 'conflicts' => $conflicts['conflicts']];
 }
 
+/** A uuid or nothing. A photo id comes from the address bar, so it never reaches the API as anything else. */
+function board_photo_id(string $raw): ?string
+{
+    $id = strtolower(trim($raw));
+    $pattern = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+
+    return preg_match($pattern, $id) === 1 ? $id : null;
+}
+
+/**
+ * One photo's bytes, straight from the API. A picture is the one thing the board
+ * has to fetch that is not JSON, so it gets its own read rather than a decode.
+ *
+ * @return array{mime: string, bytes: string}
+ */
+function board_photo_fetch(string $base, string $id, float $timeout = 5.0): array
+{
+    $handle = curl_init(rtrim($base, '/') . '/photos/' . $id);
+    if ($handle === false) {
+        throw new BoardUnreachable('could not start the request');
+    }
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT_MS => (int) round($timeout * 1000),
+        CURLOPT_CONNECTTIMEOUT_MS => (int) round(min($timeout, 3.0) * 1000),
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 3,
+        CURLOPT_HTTPHEADER => ['accept: image/jpeg, image/png'],
+    ]);
+    $body = curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+    $type = (string) curl_getinfo($handle, CURLINFO_CONTENT_TYPE);
+    $error = curl_error($handle);
+    curl_close($handle);
+
+    if ($body === false || $body === '') {
+        throw new BoardUnreachable($error !== '' ? $error : 'no answer from the server');
+    }
+    if ($status !== 200) {
+        throw new BoardUnreachable("the server answered {$status}");
+    }
+    $mime = strtolower(trim(explode(';', $type)[0]));
+    if ($mime !== 'image/jpeg' && $mime !== 'image/png') {
+        throw new BoardUnreachable('the server did not answer with a picture');
+    }
+
+    return ['mime' => $mime, 'bytes' => (string) $body];
+}
+
+/** A photo kept on disk, so a board left on a wall is not fetching the same picture every minute. */
+function board_photo_cache_dir(string $root): string
+{
+    $directory = rtrim($root, '/') . '/cache/photos';
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+        return '';
+    }
+
+    return $directory;
+}
+
 /** The last good board, so a screen on a wall is not blank while the server is down. */
 function board_cache_write(string $file, array $state): void
 {
