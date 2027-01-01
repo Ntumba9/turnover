@@ -237,6 +237,19 @@ class App {
         }, 1000);
         // A phone left open across midnight was still showing yesterday's rooms.
         window.setInterval(() => this.followTheDay(), 60_000);
+        this.keepTheAppOnThePhone();
+    }
+
+    /**
+     * The app itself, so a phone that reloads in a corridor with no signal still
+     * opens. The rooms were already here; the code that draws them was not.
+     */
+    private keepTheAppOnThePhone(): void {
+        if (!('serviceWorker' in navigator)) return;
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+        void navigator.serviceWorker.register('/sw.js').catch(() => {
+            // A phone that will not keep the app is still a working phone while it has signal.
+        });
     }
 
     /**
