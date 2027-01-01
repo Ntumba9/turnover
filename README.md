@@ -110,7 +110,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 39 tests, 0 failures, about a minute
+npm test              # 75 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -129,13 +129,18 @@ npm run typecheck     # server and browser projects, no errors
 | `test/duplicate-room.test.ts` | Two phones adding the same room at once leave one room, case and spacing do not make a new one, a ticket on the same room and the same room tomorrow are separate entries, and a room removed earlier can be added again |
 | `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
+| `test/rooms.test.ts` | The one rule for two rooms being the same room, the counts a phone shows for a day, and only my rooms matching the way people type a name |
+| `test/photos.test.ts` | A picture stored once and returned as bytes with its type, the same picture sent twice storing one copy, one over the cap refused before it is stored, only a jpeg or png on a room that exists accepted, a picture on a maintenance ticket and not on a housekeeping room, and the queue uploading once while keeping a failed one for the next try |
+| `test/backoff.test.ts` | The wait after a failed sync doubling from two seconds to half a minute, and coming back into signal trying at once |
+| `test/vercel.test.ts` | The deployed handler serving the app and the API from one router, applying a batch and reporting a conflict, having no reset route, migrating and seeding a fresh database before it answers, and saying what is missing rather than falling back to a file database |
 
 Two of those tests found real bugs, both now fixed: a resolution could write a status the transition rules forbid, and a decision against a field that had moved again left a conflict nobody could ever resolve.
 
 ## What is not handled
 
 - **Accounts and roles.** Who changed what is self-declared. The server takes the name the client sends. Real use needs a login and a role check.
-- **Photos.** Damage reports need them, and they need their own upload queue.
+- **Pictures on a housekeeping room.** A maintenance ticket can carry one; a housekeeping room cannot, so a photo of a stain on a carpet has nowhere to go until somebody raises a ticket for it.
+- **Old pictures.** A picture stays in the record and on the board's disk cache (which keeps the newest 200) for as long as the ticket does; nothing removes one picture and keeps the rest of the ticket's history.
 - **Getting a room back.** A removal keeps the row, so the data is still there, but nothing in the app restores it and there is no undo.
 - **Removing one field's history.** Field changes accumulate; nothing prunes them.
 - **Background sync while the app is closed.** The phones sync while a tab is open.
@@ -146,7 +151,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else.
 
-![The back office board: the conflict waiting at the top, then every room grouped by state, dirty first](screenshots/board.png)
+![The back office board: the decision waiting at the top with both notes, then who is holding what, then every room grouped by state, dirty first](screenshots/board.png)
 
 ### Running it
 
