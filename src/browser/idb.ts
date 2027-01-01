@@ -1,12 +1,14 @@
 import type { FieldKey } from '../domain/fields.js';
 import { LocalStore, type LocalItem, type OutboxStore, type PendingOp } from '../outbox/outbox.js';
 import type { PendingPhoto, PhotoStore } from '../outbox/photos.js';
+import type { RemovedRoom } from '../domain/removed.js';
 
 const STORE_OUTBOX = 'outbox';
 const STORE_ITEMS = 'items';
 const STORE_META = 'meta';
 const STORE_LOG = 'log';
 const STORE_PHOTOS = 'photos';
+const STORE_REMOVED = 'removed';
 
 export interface LogEntry {
     id?: string;
@@ -50,7 +52,7 @@ export class DeviceDb {
     private constructor(private readonly db: IDBDatabase) {}
 
     static async open(name: string): Promise<DeviceDb> {
-        const opening = indexedDB.open(name, 1);
+        const opening = indexedDB.open(name, 2);
         opening.onupgradeneeded = () => {
             const db = opening.result;
             if (!db.objectStoreNames.contains(STORE_OUTBOX)) db.createObjectStore(STORE_OUTBOX, { keyPath: 'opId' });
@@ -58,6 +60,7 @@ export class DeviceDb {
             if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
             if (!db.objectStoreNames.contains(STORE_LOG)) db.createObjectStore(STORE_LOG, { keyPath: 'id' });
             if (!db.objectStoreNames.contains(STORE_PHOTOS)) db.createObjectStore(STORE_PHOTOS, { keyPath: 'id' });
+            if (!db.objectStoreNames.contains(STORE_REMOVED)) db.createObjectStore(STORE_REMOVED, { keyPath: 'itemId' });
         };
         const db = await request(opening);
         return new DeviceDb(db);
@@ -103,6 +106,32 @@ export class DeviceDb {
         await this.clear(STORE_META);
         await this.clear(STORE_LOG);
         await this.clear(STORE_PHOTOS);
+        await this.clear(STORE_REMOVED);
+    }
+}
+
+/**
+ * The removed rooms this phone knows about, so a reload does not lose the way
+ * back to a room somebody removed by mistake.
+ */
+export class IdbRemovedStore {
+    constructor(private readonly db: DeviceDb) {}
+
+    async all(): Promise<RemovedRoom[]> {
+        return this.db.getAll<RemovedRoom>(STORE_REMOVED);
+    }
+
+    async put(entry: RemovedRoom): Promise<void> {
+        await this.db.put(STORE_REMOVED, entry);
+    }
+
+    async remove(itemId: string): Promise<void> {
+        await this.db.delete(STORE_REMOVED, itemId);
+    }
+
+    async replace(entries: RemovedRoom[]): Promise<void> {
+        await this.db.clear(STORE_REMOVED);
+        for (const entry of entries) await this.db.put(STORE_REMOVED, entry);
     }
 }
 
@@ -192,8 +221,16 @@ export class IdbLocalStore extends LocalStore {
         const touched = new Set(changes.map((change) => change.itemId));
         for (const itemId of touched) {
             const item = super.get(itemId);
+            // A room the server says is gone has to go from the device too, or a
+            // reload brings it back from the stored copy and it never leaves again.
             if (item) void this.db.put(STORE_ITEMS, item);
+            else void this.db.delete(STORE_ITEMS, itemId);
         }
+    }
+
+    override remove(id: string): void {
+        super.remove(id);
+        void this.db.delete(STORE_ITEMS, id);
     }
 }
 

@@ -4,9 +4,10 @@ import { duplicateOf, onlyMine, statusCounts } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
-import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, type LogEntry } from './idb.js';
+import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, IdbRemovedStore, type LogEntry } from './idb.js';
 import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
+import { pruneRemoved, type RemovedRoom } from '../domain/removed.js';
 import { shrinkPhoto } from './photos.js';
 
 type Role = 'housekeeping' | 'front-desk';
@@ -182,6 +183,7 @@ class App {
     private readonly historyMore = new Map<string, boolean>();
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
+    private removedStore!: IdbRemovedStore;
     private historyOnly: 'all' | 'decisions' = 'all';
     private day: string | null = null;
     private addOpen = false;
@@ -207,6 +209,8 @@ class App {
         await this.loadDrafts();
         this.log = new IdbLog(this.db);
         this.outbox = new Outbox(new IdbOutboxStore(this.db), this.api, { deviceId: this.device.id, actor: this.device.actor }, this.local);
+        this.removedStore = new IdbRemovedStore(this.db);
+        await this.loadRemoved();
         this.photos = new PhotoQueue(new IdbPhotoStore(this.db), this.api, {
             deviceId: this.device.id,
             actor: this.device.actor,
@@ -233,6 +237,19 @@ class App {
         }, 1000);
         // A phone left open across midnight was still showing yesterday's rooms.
         window.setInterval(() => this.followTheDay(), 60_000);
+    }
+
+    /**
+     * The removed rooms this phone kept from the last time it was open, so a phone
+     * that reloaded still has a way back to a room somebody removed by mistake.
+     */
+    private async loadRemoved(): Promise<void> {
+        const stored = await this.removedStore.all();
+        const kept = pruneRemoved(stored, new Date());
+        for (const entry of kept) {
+            this.removed.set(entry.itemId, { room: entry.room, kind: entry.kind, actor: entry.actor, at: entry.at });
+        }
+        if (kept.length !== stored.length) await this.removedStore.replace(kept);
     }
 
     /** Moves to the new day when the date has turned over, unless somebody picked a day. */
@@ -536,14 +553,17 @@ class App {
         if (change.field !== 'record') return;
         const value = change.value as { deleted?: boolean; room?: string; kind?: string } | null;
         if (value?.deleted) {
-            this.removed.set(change.itemId, {
+            const entry = {
                 room: value.room ?? 'A room',
                 kind: value.kind ?? 'housekeeping',
                 actor: change.actor,
                 at: change.at,
-            });
+            };
+            this.removed.set(change.itemId, entry);
+            void this.removedStore.put({ itemId: change.itemId, ...entry } satisfies RemovedRoom);
         } else if (value?.deleted === false) {
             const known = this.removed.delete(change.itemId);
+            void this.removedStore.remove(change.itemId);
             if (this.removedOpen === change.itemId) this.removedOpen = null;
             // A phone that was still saying the removal was queued has to stop saying it.
             if (known) this.notice = `${value.room ?? 'The room'} is back on the list.`;

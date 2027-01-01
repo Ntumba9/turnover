@@ -37,7 +37,7 @@ phone A (no signal)      phone B (no signal)
 2. With signal, the outbox is sent as one batch. Every operation carries the version of the field it was based on.
 3. The server applies a change only if that field still sits at that version. If it moved, the change becomes a conflict holding both values.
 4. The server returns every change since the phone's cursor, so both phones end up on the same record.
-5. A removal can be taken back. The row was kept, so putting the room back returns the same room, with its notes and its history, as one more change in the same stream: it works with no signal, lands exactly once, and the other phone sees the room return. A removal that never left the phone is taken out of the outbox instead, and the room never goes anywhere.
+5. A removal can be taken back. The row was kept, so putting the room back returns the same room, with its notes and its history, as one more change in the same stream: it works with no signal, lands exactly once, and the other phone sees the room return. A removal that never left the phone is taken out of the outbox instead, and the room never goes anywhere. The phone keeps its list of removed rooms across a reload, so a phone that locked or ran out of battery still has the way back.
 6. A room can be added from the phone, as a change like any other: it goes through the outbox, so it works with no signal and lands exactly once. A room already on the day's list under the same name and kind is refused on the phone with a sentence rather than sent as a duplicate, and the server refuses it too, because two phones adding the same room at once never see each other. One live room per name, kind and day; a ticket on the same room number, or the same room tomorrow, is its own entry.
 7. Removing a room is a change like any other. The row stays behind marked as gone, so a phone that was away learns about it on its next pull. A removal that would throw away a change made after that phone last looked is held as a decision on the room itself.
 
@@ -121,7 +121,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 86 tests, 0 failures, about a minute
+npm test              # 90 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -151,7 +151,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 - **Accounts and roles.** Who changed what is self-declared. The server takes the name the client sends. Real use needs a login and a role check.
 - **One picture per room.** A room or a ticket carries one, and putting a new one on replaces it. The replaced picture stays in the record and on the board's disk cache (which keeps the newest 200) for as long as the room does; nothing deletes the bytes of a picture nobody points at any more.
-- **Getting a room back later.** A room removed by mistake comes back from the Removed screen on the phone, with its notes and its history. The list of removed rooms lives on the phone for the session, though: after a reload, or on a room removed on an earlier day, the app has no way back to it. Nothing on the board puts a room back either.
+- **Getting a room back later.** A room removed by mistake comes back from the Removed screen on the phone, with its notes and its history. The phone keeps that list across reloads: the newest thirty removals and nothing older than a week. Past that, and from the board, there is no way back to a room.
 - **Removing one field's history.** Field changes accumulate; nothing prunes them.
 - **Background sync while the app is closed.** The phones sync while a tab is open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
