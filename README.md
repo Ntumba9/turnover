@@ -106,7 +106,7 @@ The room list is the screen a housekeeper works from: the room, its state, who h
 
 ![The housekeeping phone's room list: seven rooms with the counts for the day and the all or mine switch above them, each room with its state, its assignee, the note and the next action](screenshots/room-list.png)
 
-A room opens to the full record: status and who can move it, the assignee, the note, the way to report a problem to maintenance, and the way to remove the room. The status change is the only filled button on the screen.
+A room opens to the full record: status and who can move it, the assignee, the picture the housekeeper took if there is one, the note, the way to report a problem to maintenance, and the way to remove the room. The status change is the only filled button on the screen.
 
 ![One room on the housekeeping phone: status, assignee, note, the form that reports a problem to maintenance, and the remove action](screenshots/room-detail.png)
 
@@ -128,20 +128,23 @@ npm run typecheck     # server and browser projects, no errors
 | File | Covers |
 | --- | --- |
 | `test/sync.test.ts` | Field versions: different fields both land, the same field produces one change and one conflict, replays apply once, illegal status changes are refused, resolutions work and are refused when the field moved |
-| `test/outbox.test.ts` | Two edits to one field collapse into one operation keeping the original base version, a dropped connection keeps the queue, the retry applies exactly once |
+| `test/outbox.test.ts` | Two edits to one field collapse into one operation keeping the original base version, a dropped connection keeps the queue, the retry applies exactly once, a removal that never left the phone is taken back out of it, a removal the server took comes back as one restore, and a note written after the phone changes hands is in the new holder's name |
 | `test/http.test.ts` | The same cases through the real server and routes, and the room list answering for a window of days, with a window that is not a day or that runs backwards refused |
 | `test/two-devices.test.ts` | The demo end to end: two local copies, both offline, the same field, one lands, the other becomes a conflict with both values, the winner and its time, then `mine` and `theirs` both converge |
 | `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
-| `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
+| `test/deletes.test.ts` | Removing a room takes it out of the list and leaves one tombstone, a removed room comes back with its notes and its versions as one more change, a restore that arrives twice writes nothing new, a restore for a room the server has never heard of is refused, a room removed and put back cannot be added again as a duplicate, a removal against a change made after it is held with what moved and who moved it, both decisions, a decision refused when the room moved again, removing twice, removing a room that does not exist, a write to a room that has been removed, and the room disappearing from the other phone |
 | `test/history.test.ts` | A room's record of who changed what, newest first, including the first write, paging backwards without losing or repeating a change, a removed room keeping its history, the decisions filter, a room put back the same day keeping one record, the shift across every room with its counts and the newest change outside the window, and a 404 for a room that never existed |
 | `test/sessions.test.ts` | The public demo gives each browser its own rooms, one visitor's note is not in another's, a pull carries only that visitor's changes, the board keeps the shared set, a session name that is not a plain name is refused, a visitor can put their own rooms back without touching another's, and a deployment that is not a public demo ignores the header |
-| `test/days.test.ts` | A day later across months, leap days and the turn of a year, the day a phone is on does not move with the clock in either direction, only a plain day counts as a day, and a phone left open past midnight follows the new date unless somebody picked a day |
+| `test/days.test.ts` | A day later across months, leap days and the turn of a year, the day a phone is on does not move with the clock in either direction, only a plain day counts as a day, a phone left open past midnight follows the new date unless somebody picked a day, and the demo's day is the lodge's day rather than the server's |
 | `test/duplicate-room.test.ts` | Two phones adding the same room at once leave one room, case and spacing do not make a new one, a ticket on the same room and the same room tomorrow are separate entries, and a room removed earlier can be added again |
 | `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
 | `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a shared set left over from an older day is put on today's list while the older day stays, a reset restores them, the reset route only answers in a demo run |
-| `test/rooms.test.ts` | The one rule for two rooms being the same room, the counts a phone shows for a day, and only my rooms matching the way people type a name |
+| `test/rooms.test.ts` | The one rule for two rooms being the same room, the counts a phone shows for a day, only my rooms matching the way people type a name, and what a ticket's urgency is worth showing |
 | `test/photos.test.ts` | A picture stored once and returned as bytes with its type, the same picture sent twice storing one copy, one over the cap refused before it is stored, only a jpeg or png on a room that exists accepted, a picture on a room of either kind and taken off again, priority still refused on a housekeeping room, and the queue uploading once while keeping a failed one for the next try |
+| `test/removed.test.ts` | The list of rooms a phone can put back: newest first, nothing older than a week, thirty at most, and a removal with a timestamp the phone cannot read kept rather than lost |
+| `test/waiting.test.ts` | The line that says what the phone still owes, at zero, at one, and with changes and pictures together |
+| `test/limits.test.ts` | A set of demo rooms stopping at its ceiling, a removed room still holding its place in the count, the picture ceiling by number and by weight, and another set of rooms not being able to write to a room that is not theirs |
 | `test/backoff.test.ts` | The wait after a failed sync doubling from two seconds to half a minute, and coming back into signal trying at once |
 | `test/vercel.test.ts` | The deployed handler serving the app and the API from one router, applying a batch and reporting a conflict, having no reset route, migrating and seeding a fresh database before it answers, and saying what is missing rather than falling back to a file database |
 
@@ -182,7 +185,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 - **A ticket's urgency, on the list and on the ticket.** An urgent ticket carries a badge on its row, so the front desk can see it without opening every one, and the urgency can be changed on the ticket itself rather than only chosen when it was written. A low one is marked quietly; a normal one is not marked at all.
 - **Reporting a problem**, from either phone. Whoever finds the broken thing writes it on the room in front of them, picks low, normal or urgent, adds a picture if it helps, and the phone writes a maintenance ticket on that room. The housekeeper is usually the one standing in the room, so making her walk to the desk to say it is how a tap stays dripping until the afternoon. She gets a line back saying it was reported, and the ticket's own badge says whether it has reached the server yet.
 - **A shared phone says who is holding it.** Small lodges hand one phone around, so the phone asks: the name at the top is the name in the record for whatever happens next, and it is remembered across a reload. Nomsa's morning stays hers when Lerato takes over after lunch.
-- **Only my rooms**, on a phone that belongs to somebody: the housekeeping phone is Nomsa's, so it offers All 7 and Mine 3 above the list. The counts follow the filter, and it opens on All every time, because a phone that quietly hides work is worse than one that shows too much.
+- **Only my rooms**, on a phone that belongs to somebody: the housekeeping phone is Nomsa's, so it offers All 7 and Mine 3 above the list, and Mine follows whoever is holding the phone. The counts follow the filter, and it opens on All every time, because a phone that hides work by default is how a room gets missed.
 - **How much is left**, on the phone, in one line under the day's title: "3 dirty, 1 cleaning, 1 ready, 1 inspected, 1 open". Twenty rooms sorted by number say nothing at a glance about how much work is still there; four numbers do, worst state first.
 - **What the phone still owes, in one line.** The bar at the top counts changes and pictures together: "Offline. 1 change and 1 picture waiting." A photograph taken with no signal is not a field write, it has its own queue, and it used to be invisible in the one line that is supposed to tell the truth about what has not gone yet. The sync panel lists it too, as a row of its own, and a picture field reads as "picture: added" rather than as an id.
 - **The queue goes out with the app closed.** A note written in a corridor does not wait for somebody to open the app again: the service worker sends it when the browser has a connection, using the same operation ids, so it lands exactly once. The phone's own copy is loaded first, so the answer from the server is reconciled against it rather than against nothing.
@@ -260,11 +263,13 @@ npm run report:test     # 24 tests, no dependencies beyond the standard library
 | --- | --- |
 | `src/sync/` | Applying a batch, recording conflicts, pulling changes, resolving |
 | `src/outbox/` | The queue, the operation ids, the phone's local copy |
-| `src/domain/fields.ts` | Fields, allowed values, which status moves are legal |
+| `src/domain/` | The rules with no transport in them: fields and the status moves that are legal, days, the one rule for two rooms being the same room, the rooms a phone can put back, what it still owes, and the demo's ceilings |
 | `src/browser/` | The app: screens, IndexedDB stores, HTTP client |
-| `public/` | The page and its stylesheet. `public/js` is built from `src` by `npm run build:web` |
+| `public/` | The page, its stylesheet, and the service worker that keeps both on the phone. `public/js` is built from `src` by `npm run build:web` |
 | `migrations/` | Plain SQL |
 | `test/` | Everything above |
+| `scripts/` | The script that makes the README pictures by driving the app |
+| `api/` | The deployed function's entry: the same router as the server, without the demo's reset route |
 | `report/` | The Python end-of-shift job: API client, the report rules, rendering, the CLI, its tests and the scheduler files |
 | `board/` | The PHP back office board: one entry file, the API client, the renderer, its stylesheet, its tests and the font it ships with |
 
