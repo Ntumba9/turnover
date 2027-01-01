@@ -121,7 +121,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 95 tests, 0 failures, about a minute
+npm test              # 96 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -155,7 +155,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Removing one field's history.** Field changes accumulate; nothing prunes them.
 - **Background sync on every browser.** The queue is sent by the service worker when the browser has a connection again, with no tab open. That is the Background Sync API, which only Chromium browsers have: Chrome, Edge, Samsung Internet. On Safari and Firefox the queue goes when the app is next open. The browser also decides when to wake the worker, so it is not instant, and a phone whose browser has killed the worker waits for the next open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
-- **Rate limits and abuse.** There is no login and no per-address rate limit. What there is: a body cap, at most 200 operations in one sync, a ceiling of 400 rooms and 120 pictures per set of rooms, and a picture can only be written to a room in the same set. That stops one set of rooms from filling the database, not a determined script from opening one visitor session after another. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
+- **Rate limits and abuse.** There is no login and no per-address rate limit. What there is: a body cap, at most 200 operations in one sync, a ceiling of 400 rooms, 120 pictures and 24 MB of pictures per set of rooms, and a picture can only be written to a room in the same set. That stops one set of rooms from filling the database, not a determined script from opening one visitor session after another. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
 ## The back office board (PHP)
 

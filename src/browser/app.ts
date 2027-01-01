@@ -1376,8 +1376,10 @@ class App {
             { class: 'rooms' },
             el('h2', { class: 'section-title' }, heading, el('span', { class: 'count' }, String(items.length))),
         );
-        if (owner !== undefined) {
+        if (owner !== undefined && forDay.length > 0) {
             // A phone that belongs to somebody can leave everybody else's rooms out.
+            // With no rooms on the day there is nothing to filter, and two chips
+            // reading zero are two things to press that do nothing.
             section.append(
                 el(
                     'div',
@@ -1419,7 +1421,7 @@ class App {
                     ? this.syncOn
                         ? 'No rooms yet. Waiting for the first sync.'
                         : 'No rooms on this phone yet. Turn sync on to pull them.'
-                    : `Nothing booked in for ${readDate(day)} yet.`;
+                    : `No rooms on the list for ${readDate(day)} yet.`;
             section.append(el('p', { class: 'empty' }, said));
             section.append(this.addRoomRow());
             return section;

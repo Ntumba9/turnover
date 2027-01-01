@@ -1,5 +1,5 @@
 import { isUuid } from '../domain/fields.js';
-import { MAX_PHOTOS_PER_SESSION } from '../domain/limits.js';
+import { MAX_PHOTO_BYTES_PER_SESSION, MAX_PHOTOS_PER_SESSION } from '../domain/limits.js';
 import type { Db } from '../db/types.js';
 import { resetSession, seedSession } from '../demo/seed.js';
 import { isIsoDay } from '../domain/days.js';
@@ -304,6 +304,16 @@ async function savePhoto(db: Db, body: unknown, session: string): Promise<{ phot
     );
     if (Number(kept.rows[0]?.count ?? 0) >= MAX_PHOTOS_PER_SESSION) {
         throw new HttpError(429, `this set of rooms has reached its limit of ${MAX_PHOTOS_PER_SESSION} pictures`);
+    }
+    const weight = await db.query<{ bytes: string }>(
+        `SELECT coalesce(sum(p.byte_size), 0)::text AS bytes FROM photo p JOIN work_item i ON i.id = p.item_id WHERE i.session_id = $1`,
+        [session],
+    );
+    if (Number(weight.rows[0]?.bytes ?? 0) + bytes.byteLength > MAX_PHOTO_BYTES_PER_SESSION) {
+        throw new HttpError(
+            429,
+            `this set of rooms has reached its limit of ${Math.round(MAX_PHOTO_BYTES_PER_SESSION / (1024 * 1024))} MB of pictures`,
+        );
     }
 
     const inserted = await db.query(

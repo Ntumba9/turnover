@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_PHOTOS_PER_SESSION, MAX_ROOMS_PER_SESSION } from '../src/domain/limits.js';
+import { MAX_PHOTO_BYTES_PER_SESSION, MAX_PHOTOS_PER_SESSION, MAX_ROOMS_PER_SESSION } from '../src/domain/limits.js';
 import { handleRequest } from '../src/http/router.js';
 import { startServer } from '../src/server.js';
 import { applyBatch } from '../src/sync/apply.js';
@@ -157,6 +157,55 @@ test('pictures stop at their ceiling too, and a picture cannot be put on another
                 ),
             /no such item/,
         );
+    } finally {
+        await server.close();
+        await db.close();
+    }
+});
+
+test('pictures stop at their weight as well as their number', async () => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    try {
+        const itemId = crypto.randomUUID();
+        await applyBatch(db, {
+            deviceId: 'phone-a',
+            actor: 'Nomsa',
+            ops: [
+                {
+                    type: 'create',
+                    opId: crypto.randomUUID(),
+                    itemId,
+                    kind: 'housekeeping',
+                    room: 'Room 4',
+                    serviceDate: '2027-01-01',
+                    fields: { status: 'dirty' },
+                },
+            ],
+        });
+        // One picture already the weight of the whole allowance.
+        await db.query(
+            `INSERT INTO photo (id, item_id, mime, width, height, byte_size, bytes, actor, device_id)
+             VALUES (gen_random_uuid(), $1, 'image/jpeg', 1, 1, $2, '\\x00'::bytea, 'Nomsa', 'phone-a')`,
+            [itemId, MAX_PHOTO_BYTES_PER_SESSION],
+        );
+
+        const over = await fetch(`${server.url}/photos`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                photoId: crypto.randomUUID(),
+                itemId,
+                mime: 'image/jpeg',
+                width: 1,
+                height: 1,
+                data: JPEG.toString('base64'),
+                actor: 'Nomsa',
+                deviceId: 'phone-a',
+            }),
+        });
+        assert.equal(over.status, 429);
+        assert.match(((await over.json()) as { error: string }).error, /MB of pictures/);
     } finally {
         await server.close();
         await db.close();
