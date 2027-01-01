@@ -394,10 +394,13 @@ function board_page(
             $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
             $html[] = '<span class="note">' . e($note) . '</span>';
+            // The age is what the reader needs; who moved it and the exact time are
+            // one hover away, because the column beside it already names who has it.
             $age = board_age($room['at'], $zone, $now);
-            $when = trim($room['actor'] . ($age !== '' ? ', ' . $age : ''));
             $exact = board_moment(new DateTimeImmutable($room['at'] === '' ? 'now' : $room['at']), $zone, $now);
-            $html[] = '<span class="when" title="' . e($exact) . '">' . e($when) . '</span>';
+            $actor = trim($room['actor']);
+            $title = $actor !== '' ? $actor . ', ' . $exact : $exact;
+            $html[] = '<span class="when" title="' . e($title) . '">' . e($age) . '</span>';
             $html[] = '</li>';
         }
         $html[] = '</ul>';

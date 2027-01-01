@@ -221,8 +221,9 @@ check('hours are hours', board_age('2026-12-24T16:00:00+02:00', $zone, $now) ===
 check('a room left dirty overnight says days', board_age('2026-12-23T18:00:00+02:00', $zone, $now) === '1d ago');
 check('a time the board cannot read says nothing rather than a guess', board_age('not a time', $zone, $now) === '');
 $aged = board_page($state, $config, $zone, null, null, '2026-12-24');
-check('a row says how long the room has been in that state', preg_match('/class="when" title="[^"]*">Nomsa, \d+d ago</', $aged) === 1);
-check('and keeps the exact time for whoever wants it', contains($aged, 'title="24 December at 09:15"'));
+check('a row says how long the room has been in that state', preg_match('/class="when" title="[^"]*">\d+d ago</', $aged) === 1);
+check('and keeps who moved it and the exact time one hover away', contains($aged, 'title="Nomsa, 24 December at 09:15"'));
+check('the age column does not repeat the assignee beside it', !contains($aged, '>Nomsa, '));
 
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');
