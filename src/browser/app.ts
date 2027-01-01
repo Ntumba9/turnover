@@ -1372,7 +1372,9 @@ class App {
     private list(): HTMLElement {
         const day = this.currentDay();
         const forDay = this.local.list().filter((item) => item.serviceDate === day);
-        const owner = this.device.owner;
+        // "Mine" is the person holding the phone now, not the person it was set up
+        // for: Lerato after lunch should see her rooms, not Nomsa's.
+        const owner = this.device.owner === undefined ? undefined : this.holder;
         const mine = owner === undefined ? [] : onlyMine(forDay, owner);
         const items = (this.mineOnly ? mine : forDay).sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
         const heading = day === todayIso() ? 'Rooms today' : `Rooms for ${readDate(day)}`;
