@@ -94,6 +94,33 @@ function board_moment(DateTimeImmutable $at, DateTimeZone $zone, DateTimeImmutab
     return $at->format('j F') . ' at ' . $at->format('H:i');
 }
 
+/**
+ * How long a room has been in this state, in the words someone reading a board on
+ * the wall would use. A clock time makes the reader subtract; "4h ago" does not.
+ */
+function board_age(string $iso, DateTimeZone $zone, DateTimeImmutable $now): string
+{
+    try {
+        $at = (new DateTimeImmutable($iso))->setTimezone($zone);
+    } catch (Exception) {
+        return '';
+    }
+    $seconds = $now->setTimezone($zone)->getTimestamp() - $at->getTimestamp();
+    if ($seconds < 60) {
+        return 'just now';
+    }
+    $minutes = intdiv($seconds, 60);
+    if ($minutes < 60) {
+        return $minutes . 'm ago';
+    }
+    $hours = intdiv($minutes, 60);
+    if ($hours < 24) {
+        return $hours . 'h ago';
+    }
+
+    return intdiv($hours, 24) . 'd ago';
+}
+
 function board_value(mixed $value): string
 {
     if ($value === null) {
@@ -245,7 +272,8 @@ function board_page(
     $conflicts = [];
     $updated = '';
 
-    $today = (new DateTimeImmutable('now', $zone))->format('Y-m-d');
+    $now = new DateTimeImmutable('now', $zone);
+    $today = $now->format('Y-m-d');
     $tomorrow = (new DateTimeImmutable('now', $zone))->add(new DateInterval('P1D'))->format('Y-m-d');
     $day = $day === null || $day === '' ? $today : $day;
 
@@ -366,7 +394,10 @@ function board_page(
             $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
             $html[] = '<span class="note">' . e($note) . '</span>';
-            $html[] = '<span class="when">' . e(trim($room['actor'] . ' ' . board_clock($room['at'], $zone))) . '</span>';
+            $age = board_age($room['at'], $zone, $now);
+            $when = trim($room['actor'] . ($age !== '' ? ', ' . $age : ''));
+            $exact = board_moment(new DateTimeImmutable($room['at'] === '' ? 'now' : $room['at']), $zone, $now);
+            $html[] = '<span class="when" title="' . e($exact) . '">' . e($when) . '</span>';
             $html[] = '</li>';
         }
         $html[] = '</ul>';

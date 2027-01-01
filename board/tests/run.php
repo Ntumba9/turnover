@@ -213,6 +213,17 @@ check('the board offers both days', contains($dayPage, 'index.php?day=') && cont
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
+echo "\nhow long a room has been waiting\n";
+$now = new DateTimeImmutable('2026-12-24T20:00:00+02:00');
+check('a change from a moment ago reads as just now', board_age('2026-12-24T19:59:40+02:00', $zone, $now) === 'just now');
+check('minutes are minutes', board_age('2026-12-24T19:40:00+02:00', $zone, $now) === '20m ago');
+check('hours are hours', board_age('2026-12-24T16:00:00+02:00', $zone, $now) === '4h ago');
+check('a room left dirty overnight says days', board_age('2026-12-23T18:00:00+02:00', $zone, $now) === '1d ago');
+check('a time the board cannot read says nothing rather than a guess', board_age('not a time', $zone, $now) === '');
+$aged = board_page($state, $config, $zone, null, null, '2026-12-24');
+check('a row says how long the room has been in that state', preg_match('/class="when" title="[^"]*">Nomsa, \d+d ago</', $aged) === 1);
+check('and keeps the exact time for whoever wants it', contains($aged, 'title="24 December at 09:15"'));
+
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');
 check('says the server is not answering', contains($stale, 'The server is not answering'));
