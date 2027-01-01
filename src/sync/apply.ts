@@ -9,6 +9,7 @@ import {
     type FieldKey,
     type ItemKind,
 } from '../domain/fields.js';
+import { MAX_ROOMS_PER_SESSION } from '../domain/limits.js';
 import { pullChanges } from './read.js';
 import type { CreateOp, DeleteOp, Op, OpResult, RestoreOp, SetOp, SyncRequest, SyncResponse } from './protocol.js';
 
@@ -127,6 +128,16 @@ async function applyCreate(tx: Db, op: CreateOp, who: Who): Promise<OpResult> {
         if (!isFieldKey(field)) return reject(op, `unknown field ${field}`);
         const check = validateField(op.kind, field, value);
         if (!check.ok) return reject(op, check.reason);
+    }
+
+    // A public demo with no login still has to stay a demo: one set of rooms is
+    // capped, so a script cannot fill the database through the create path.
+    const used = await tx.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM work_item WHERE session_id = $1',
+        [who.session],
+    );
+    if (Number(used.rows[0]?.count ?? 0) >= MAX_ROOMS_PER_SESSION) {
+        return reject(op, `this set of rooms has reached its limit of ${MAX_ROOMS_PER_SESSION}`);
     }
 
     // The phone refuses a room it already has, but two phones can add the same

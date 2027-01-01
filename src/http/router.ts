@@ -1,4 +1,5 @@
 import { isUuid } from '../domain/fields.js';
+import { MAX_PHOTOS_PER_SESSION } from '../domain/limits.js';
 import type { Db } from '../db/types.js';
 import { resetSession, seedSession } from '../demo/seed.js';
 import { isIsoDay } from '../domain/days.js';
@@ -196,7 +197,7 @@ export async function handleRequest(
     }
 
     if (method === 'POST' && path === '/photos') {
-        return { status: 200, body: await savePhoto(db, body) };
+        return { status: 200, body: await savePhoto(db, body, session) };
     }
 
     const photo = /^\/photos\/([0-9a-f-]{36})$/.exec(path);
@@ -259,7 +260,7 @@ interface PhotoInput {
  * phone's, so a retry after a dropped connection finds the row it already wrote
  * and returns the same answer instead of storing a second copy.
  */
-async function savePhoto(db: Db, body: unknown): Promise<{ photoId: string; url: string; duplicate: boolean }> {
+async function savePhoto(db: Db, body: unknown, session: string): Promise<{ photoId: string; url: string; duplicate: boolean }> {
     const input = (body ?? {}) as PhotoInput;
     if (!isUuid(input.photoId)) throw new HttpError(400, 'photoId must be a uuid');
     if (!isUuid(input.itemId)) throw new HttpError(400, 'itemId must be a uuid');
@@ -289,8 +290,21 @@ async function savePhoto(db: Db, body: unknown): Promise<{ photoId: string; url:
         throw new HttpError(413, `a photo must be ${Math.round(MAX_PHOTO_BYTES / 1024)} KB or smaller`);
     }
 
-    const item = await db.query<{ id: string }>('SELECT id FROM work_item WHERE id = $1 AND deleted_at IS NULL', [input.itemId]);
+    const item = await db.query<{ id: string }>(
+        'SELECT id FROM work_item WHERE id = $1 AND deleted_at IS NULL AND session_id = $2',
+        [input.itemId, session],
+    );
     if (item.rows.length === 0) throw new HttpError(404, 'no such item');
+
+    // The same ceiling as the rooms: a public demo with no login, so one set of
+    // rooms cannot be filled with pictures from a script.
+    const kept = await db.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM photo p JOIN work_item i ON i.id = p.item_id WHERE i.session_id = $1`,
+        [session],
+    );
+    if (Number(kept.rows[0]?.count ?? 0) >= MAX_PHOTOS_PER_SESSION) {
+        throw new HttpError(429, `this set of rooms has reached its limit of ${MAX_PHOTOS_PER_SESSION} pictures`);
+    }
 
     const inserted = await db.query(
         `INSERT INTO photo (id, item_id, mime, width, height, byte_size, bytes, actor, device_id)
