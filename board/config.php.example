@@ -5,8 +5,9 @@ return [
     // The API the board reads. `npm run demo` serves this on port 4000 and its
     // rooms move with the phones, which is what you want to see the board work.
     // The public demo at turnover-alpha.vercel.app gives each visitor their own
-    // copy of the rooms, so a board pointed there shows the seeded set and stays
-    // still while a visitor edits theirs.
+    // copy of the rooms, so a board pointed there shows the shared set and stays
+    // still while a visitor edits theirs. The deployment puts that set on the
+    // current day when it first starts each day.
     'api' => 'http://localhost:4000',
     // The name on the board. This is the demo's fictional lodge; put the real one here.
     'title' => 'Your Lodge',

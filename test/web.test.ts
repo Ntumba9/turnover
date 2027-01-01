@@ -37,6 +37,35 @@ test('the demo rooms are seeded once', async () => {
     await db.close();
 });
 
+test('a shared set from an older day is put on today', async () => {
+    const db = await freshDb();
+    await seedDemo(db);
+
+    // The demo has been up since yesterday: its rooms are yesterday's.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const older = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`;
+    await db.query("UPDATE work_item SET service_date = $1::date WHERE session_id = 'shared'", [older]);
+
+    assert.equal(await seedDemo(db), DEMO_ITEMS.length, "today's rooms are put on the list");
+    const today = new Date();
+    const current = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const now = await db.query<{ n: string }>(
+        'SELECT count(*)::text AS n FROM work_item WHERE session_id = $1::text AND service_date = $2::date',
+        ['shared', current],
+    );
+    assert.equal(Number(now.rows[0]?.n ?? 0), DEMO_ITEMS.length);
+    const kept = await db.query<{ n: string }>(
+        'SELECT count(*)::text AS n FROM work_item WHERE session_id = $1::text AND service_date = $2::date',
+        ['shared', older],
+    );
+    assert.equal(Number(kept.rows[0]?.n ?? 0), DEMO_ITEMS.length, 'the older day stays as history');
+    assert.equal(await seedDemo(db), 0, 'and a second seed on the same day leaves it alone');
+
+    await db.close();
+});
+
 test('a reset puts the same rooms back and clears the decisions', async () => {
     const db = await freshDb();
     await seedDemo(db);

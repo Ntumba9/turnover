@@ -74,7 +74,7 @@ npm run demo          # builds the browser bundle, seeds the rooms, serves http:
 The same build runs on Vercel as a single serverless function with a Neon Postgres database behind it. Two things differ from the local run:
 
 - **A copy of the rooms per visitor.** The first time a browser opens the deployed app it is given its own seven rooms, with ids of its own, and it keeps them: a note you leave is there when you come back, and nobody else is writing into the rooms you are looking at. The name it is given lives in the browser's storage, is not a login, and says nothing about the person.
-- **The board keeps the shared set.** The screen in the office reads the original seven rooms, which is what a board is for. On the deployed demo those rooms are the ones the seed put there, untouched by visitors.
+- **The board keeps the shared set.** The screen in the office reads the original seven rooms, which is what a board is for. On the deployed demo those rooms are the ones the seed put there, untouched by visitors. A deployment that has been up for a week would still be showing the day it was first seeded, so on its first start of a new day the shared set is put on that day's list, with the old day left behind as history. The board shows one day, and a board pointed at a demo a week old showed nothing at all.
 - **Start again.** The way-in page has one quiet link that puts a visitor's own rooms back to how they started, and clears the copy this browser kept. Nobody else's rooms move.
 - **No reset.** The reset route is not part of the deployed build; it exists only in `npm run demo` on a laptop. `TURNOVER_PUBLIC_DEMO=0` turns the per-visitor copies off, which is what a deployment used by real staff would want: one set of rooms for everybody.
 
@@ -110,7 +110,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 79 tests, 0 failures, about a minute
+npm test              # 80 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -128,7 +128,7 @@ npm run typecheck     # server and browser projects, no errors
 | `test/days.test.ts` | A day later across months, leap days and the turn of a year, the day a phone is on does not move with the clock in either direction, only a plain day counts as a day, and a phone left open past midnight follows the new date unless somebody picked a day |
 | `test/duplicate-room.test.ts` | Two phones adding the same room at once leave one room, case and spacing do not make a new one, a ticket on the same room and the same room tomorrow are separate entries, and a room removed earlier can be added again |
 | `test/readd.test.ts` | A room removed and put back the same day keeps one record, and a maintenance ticket on the same room number does not inherit the removal |
-| `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a reset restores them, the reset route only answers in a demo run |
+| `test/web.test.ts` | The app is served and nothing outside it is, the rooms are seeded once, a shared set left over from an older day is put on today's list while the older day stays, a reset restores them, the reset route only answers in a demo run |
 | `test/rooms.test.ts` | The one rule for two rooms being the same room, the counts a phone shows for a day, and only my rooms matching the way people type a name |
 | `test/photos.test.ts` | A picture stored once and returned as bytes with its type, the same picture sent twice storing one copy, one over the cap refused before it is stored, only a jpeg or png on a room that exists accepted, a picture on a maintenance ticket and not on a housekeeping room, and the queue uploading once while keeping a failed one for the next try |
 | `test/backoff.test.ts` | The wait after a failed sync doubling from two seconds to half a minute, and coming back into signal trying at once |

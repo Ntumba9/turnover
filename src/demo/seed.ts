@@ -147,11 +147,25 @@ async function insertSession(db: Db, session: string): Promise<number> {
     return response.results.filter((result) => result.status === 'applied').length;
 }
 
-/** Seeds the fictional rooms once. A database that already holds items is left alone. */
+/**
+ * The shared set, brought up to today.
+ *
+ * A demo that has been up since Tuesday still holds Tuesday's rooms, and the board
+ * shows one day, so a board pointed at a deployment a week old shows nothing at all.
+ * The shared set is the demo's shop window: when its newest day is behind today, the
+ * same rooms are put on today's list, with ids of their own, and the old rows stay
+ * behind as history. Nothing else is touched, and a phone holding Tuesday's rooms
+ * simply sees today's arrive on its next pull.
+ */
 export async function seedDemo(db: Db): Promise<number> {
     const existing = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM work_item');
-    if (Number(existing.rows[0]?.n ?? 0) > 0) return 0;
-    return insertDemo(db);
+    if (Number(existing.rows[0]?.n ?? 0) === 0) return insertDemo(db);
+    const newest = await db.query<{ day: string | null }>(
+        `SELECT to_char(max(service_date), 'YYYY-MM-DD') AS day FROM work_item WHERE session_id = 'shared' AND deleted_at IS NULL`,
+    );
+    if (newest.rows[0]?.day === today()) return 0;
+    // Fresh ids, because the fixed ones belong to the day the demo started.
+    return insertSession(db, 'shared');
 }
 
 /**
