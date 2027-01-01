@@ -462,6 +462,10 @@ body {
     cursor: pointer;
 }
 
+.chips.mine {
+    margin: 0 22px 10px;
+}
+
 .chip.on {
     border-color: var(--ink);
     color: var(--ink);

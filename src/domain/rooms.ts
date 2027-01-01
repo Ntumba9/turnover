@@ -54,3 +54,10 @@ export function statusCounts(items: { fields: { status?: { value?: unknown } } }
         .map(([state, count]) => ({ state, count }))
         .sort((left, right) => rank(left.state) - rank(right.state) || left.state.localeCompare(right.state));
 }
+
+/** The rooms on a list that are somebody's, for the phone that belongs to them. */
+export function onlyMine<T extends { fields: { assignee?: { value?: unknown } } }>(items: T[], person: string): T[] {
+    const name = person.trim().toLowerCase();
+    if (name === '') return [];
+    return items.filter((item) => String(item.fields.assignee?.value ?? '').trim().toLowerCase() === name);
+}

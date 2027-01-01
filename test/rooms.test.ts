@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { duplicateOf, sameRoom, statusCounts } from '../src/domain/rooms.js';
+import { duplicateOf, onlyMine, sameRoom, statusCounts } from '../src/domain/rooms.js';
 
 const housekeeping2 = { room: 'Room 2', kind: 'housekeeping' as const, serviceDate: '2026-12-30' };
 
@@ -45,4 +45,20 @@ test('a state the phone does not know is counted last, not dropped', () => {
         { state: 'dirty', count: 1 },
         { state: 'invented', count: 1 },
     ]);
+});
+
+const assigned = (room: string, person: string | null) => ({ room, fields: { assignee: { value: person } } });
+
+test('a phone shows only the rooms assigned to its owner', () => {
+    const items = [assigned('Room 1', 'Nomsa'), assigned('Room 2', 'Lerato'), assigned('Room 3', null), assigned('Room 4', 'Nomsa')];
+    assert.deepEqual(onlyMine(items, 'Nomsa').map((item) => item.room), ['Room 1', 'Room 4']);
+});
+
+test('names are matched the way people type them, not byte for byte', () => {
+    const items = [assigned('Room 1', ' nomsa ')];
+    assert.deepEqual(onlyMine(items, 'Nomsa').map((item) => item.room), ['Room 1']);
+});
+
+test('a phone with no owner claims nothing rather than everything', () => {
+    assert.deepEqual(onlyMine([assigned('Room 1', 'Nomsa')], '  '), []);
 });

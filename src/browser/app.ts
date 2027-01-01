@@ -1,6 +1,6 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { addDays, todayIso } from '../domain/days.js';
-import { duplicateOf, statusCounts } from '../domain/rooms.js';
+import { duplicateOf, onlyMine, statusCounts } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
@@ -17,6 +17,8 @@ interface DeviceConfig {
     actor: string;
     title: string;
     people: string[];
+    /** Whose phone this is. A housekeeper's phone can hide everybody else's rooms. */
+    owner?: string;
 }
 
 const DEVICES: Record<Role, DeviceConfig> = {
@@ -26,6 +28,7 @@ const DEVICES: Record<Role, DeviceConfig> = {
         actor: 'Nomsa',
         title: 'Housekeeping',
         people: ['Nomsa', 'Lerato', 'Sipho'],
+        owner: 'Nomsa',
     },
     'front-desk': {
         id: 'phone-front-desk',
@@ -166,6 +169,8 @@ class App {
     private queued: PendingOp[] = [];
     private entries: LogEntry[] = [];
     private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
+    /** Whether this phone is showing only its owner's rooms. Off until somebody asks. */
+    private mineOnly = false;
     private selected: string | null = null;
     private confirmRemove: string | null = null;
     private readonly drafts = new Map<string, string>();
@@ -291,6 +296,7 @@ class App {
             histories: [...this.histories.entries()].map(([id, entries]) => [id, entries.length]),
             historyOnly: this.historyOnly,
             day: this.currentDay(),
+            mineOnly: this.mineOnly,
             addOpen: this.addOpen,
             newRoom: this.newRoom,
             newKind: this.newKind,
@@ -1014,6 +1020,11 @@ class App {
         return days.includes(todayIso()) ? todayIso() : days[0] ?? todayIso();
     }
 
+    private setMine(only: boolean): void {
+        this.mineOnly = only;
+        this.render();
+    }
+
     private pickDay(day: string): void {
         this.day = day;
         this.addOpen = false;
@@ -1072,16 +1083,43 @@ class App {
 
     private list(): HTMLElement {
         const day = this.currentDay();
-        const items = this.local
-            .list()
-            .filter((item) => item.serviceDate === day)
-            .sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
+        const forDay = this.local.list().filter((item) => item.serviceDate === day);
+        const owner = this.device.owner;
+        const mine = owner === undefined ? [] : onlyMine(forDay, owner);
+        const items = (this.mineOnly ? mine : forDay).sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
         const heading = day === todayIso() ? 'Rooms today' : `Rooms for ${readDate(day)}`;
         const section = el(
             'section',
             { class: 'rooms' },
             el('h2', { class: 'section-title' }, heading, el('span', { class: 'count' }, String(items.length))),
         );
+        if (owner !== undefined) {
+            // A phone that belongs to somebody can leave everybody else's rooms out.
+            section.append(
+                el(
+                    'div',
+                    { class: 'chips mine' },
+                    el(
+                        'button',
+                        {
+                            class: `chip ${this.mineOnly ? '' : 'on'}`,
+                            'data-focus': 'all-rooms',
+                            onclick: () => this.setMine(false),
+                        },
+                        `All ${forDay.length}`,
+                    ),
+                    el(
+                        'button',
+                        {
+                            class: `chip ${this.mineOnly ? 'on' : ''}`,
+                            'data-focus': 'my-rooms',
+                            onclick: () => this.setMine(true),
+                        },
+                        `Mine ${mine.length}`,
+                    ),
+                ),
+            );
+        }
         if (items.length > 0) {
             // Twenty rooms sorted by number say nothing at a glance about how much
             // work is left. The counts say it in one line, worst state first.
@@ -1092,7 +1130,9 @@ class App {
         }
         if (items.length === 0) {
             const said =
-                this.days().length === 0
+                this.mineOnly && forDay.length > 0
+                    ? 'None of this day\'s rooms are assigned to you.'
+                    : this.days().length === 0
                     ? this.syncOn
                         ? 'No rooms yet. Waiting for the first sync.'
                         : 'No rooms on this phone yet. Turn sync on to pull them.'
