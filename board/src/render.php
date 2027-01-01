@@ -95,6 +95,24 @@ function board_moment(DateTimeImmutable $at, DateTimeZone $zone, DateTimeImmutab
 }
 
 /**
+ * A picture as a thumbnail that opens full size, or nothing when the value is not
+ * a photo id. The id comes from the API and ends up in a URL, so it is checked here
+ * rather than trusted.
+ */
+function board_photo_thumb(mixed $value, string $alt): string
+{
+    $id = is_string($value) ? board_photo_id($value) : null;
+    if ($id === null) {
+        return '';
+    }
+    $href = 'photo.php?id=' . e($id);
+
+    return '<a class="shot" href="' . $href . '" target="_blank" rel="noopener">'
+        . '<img src="' . $href . '" alt="' . e($alt) . '" width="56" height="56" loading="lazy">'
+        . '</a>';
+}
+
+/**
  * How long a room has been in this state, in the words someone reading a board on
  * the wall would use. A clock time makes the reader subtract; "4h ago" does not.
  */
@@ -400,16 +418,8 @@ function board_page(
             }
             $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
-            // A ticket with a picture of the problem carries it here. The id is checked
-            // before it goes into the page, because it comes from the API and ends up in a URL.
-            $shot = '';
-            if ($room['photo'] !== '' && board_photo_id($room['photo']) !== null) {
-                $href = 'photo.php?id=' . e($room['photo']);
-                $shot = '<a class="shot" href="' . $href . '" target="_blank" rel="noopener">'
-                    . '<img src="' . $href . '" alt="The picture on this room" width="56" height="56" loading="lazy">'
-                    . '</a>';
-            }
-            $html[] = '<span class="note">' . $shot . e($note) . '</span>';
+            // A ticket with a picture of the problem carries it here.
+            $html[] = '<span class="note">' . board_photo_thumb($room['photo'], 'The picture on this room') . e($note) . '</span>';
             // The age is what the reader needs; who moved it and the exact time are
             // one hover away, because the column beside it already names who has it.
             $age = board_age($room['at'], $zone, $now);
@@ -556,8 +566,12 @@ function board_history_page(
         if (!is_array($entry)) {
             continue;
         }
+        // "added a picture" says what happened; the picture says what it was.
+        $shot = (string) ($entry['field'] ?? '') === 'photo'
+            ? board_photo_thumb($entry['value'] ?? null, 'The picture added to this room')
+            : '';
         $html[] = '<li><span class="when">' . e(board_clock((string) ($entry['at'] ?? ''), $zone)) . '</span>';
-        $html[] = '<span class="what">' . e((string) ($entry['actor'] ?? 'somebody')) . ' ' . e(board_change_line($entry)) . '</span></li>';
+        $html[] = '<span class="what">' . e((string) ($entry['actor'] ?? 'somebody')) . ' ' . e(board_change_line($entry)) . $shot . '</span></li>';
     }
     $html[] = '</ul>';
     if ($hasMore) {

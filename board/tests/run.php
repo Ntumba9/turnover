@@ -213,6 +213,18 @@ check('the board offers both days', contains($dayPage, 'index.php?day=') && cont
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
+echo "\na picture in the record\n";
+$photoId = '3f1b8c4e-9a2d-4b71-8f6a-2c5d7e9b1a30';
+$historyWithPhoto = [
+    ['seq' => 3, 'field' => 'photo', 'value' => $photoId, 'actor' => 'Thabo', 'at' => '2026-12-24T08:30:00.000Z'],
+    ['seq' => 2, 'field' => 'note', 'value' => 'Tap is leaking.', 'actor' => 'Thabo', 'at' => '2026-12-24T08:00:00.000Z'],
+];
+$recordPage = board_history_page('p1', $historyWithPhoto, false, null, $config, $zone, new DateTimeImmutable('2026-12-24T09:00:00+02:00'), 'Room 7');
+check('the record shows the picture a change was about', contains($recordPage, 'photo.php?id=' . $photoId));
+check('and still says what the change was', contains($recordPage, 'added a picture'));
+check('a note change carries no picture', substr_count($recordPage, 'class="shot"') === 1);
+check('a picture that is not a uuid is not put on the record', board_photo_thumb('../x', 'a') === '' && board_photo_thumb(null, 'a') === '');
+
 echo "\nhow urgent a ticket is\n";
 $urgent = room('u1', 'Room 9', 'open', '', 'No hot water on the top floor.');
 $urgent['kind'] = 'maintenance';
