@@ -2008,17 +2008,17 @@ class Launcher {
                 ),
                 el(
                     'div',
-                    { class: 'actions' },
-                    el('a', { class: 'btn primary', href: '/?device=housekeeping', target: '_blank', rel: 'noreferrer' }, 'Open the housekeeping phone'),
-                    el('a', { class: 'btn secondary', href: '/?device=front-desk', target: '_blank', rel: 'noreferrer' }, 'Open the front desk phone'),
+                    { class: 'actions phones' },
+                    el('a', { class: 'btn primary', href: '/?device=housekeeping', target: '_blank', rel: 'noreferrer' }, 'Housekeeping phone'),
+                    el('a', { class: 'btn secondary', href: '/?device=front-desk', target: '_blank', rel: 'noreferrer' }, 'Front desk phone'),
                 ),
                 this.demo || this.publicDemo
                     ? el(
                           'div',
                           { class: 'actions demo-actions' },
-                          this.demo ? el('button', { class: 'ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
+                          this.demo ? el('button', { class: 'btn ghost', onclick: () => void this.reset() }, 'Reset the demo data') : null,
                           this.publicDemo
-                              ? el('button', { class: 'ghost', onclick: () => void this.startAgain() }, 'Start again with fresh rooms')
+                              ? el('button', { class: 'btn ghost', onclick: () => void this.startAgain() }, 'Start again with fresh rooms')
                               : null,
                       )
                     : null,

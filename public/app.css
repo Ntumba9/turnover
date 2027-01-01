@@ -849,10 +849,36 @@ textarea.input {
     }
 }
 
-/* Two quiet buttons on the way-in page: one line, a gap between them. */
-.demo-actions {
-    margin-top: 20px;
-    gap: 24px;
+/* The two phones sit next to each other: this page is the way in, and the two
+   halves of the demo are the choice on it. */
+.phones {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.phones .btn {
+    width: 100%;
+    text-align: center;
+}
+
+/* The demo's own housekeeping: quieter than the phones, and off to one side. */
+.launcher .demo-actions {
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+    gap: 12px;
+}
+
+.launcher .fine {
+    margin-top: 18px;
+}
+
+@media (max-width: 470px) {
+    .phones {
+        grid-template-columns: 1fr;
+    }
 }
 
 .demo-actions .ghost {
