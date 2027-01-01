@@ -307,7 +307,8 @@ check('the age column does not repeat the assignee beside it', !contains($aged, 
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');
 check('says the server is not answering', contains($stale, 'The server is not answering'));
-check('says how old the board is', contains($stale, 'as it stood at 08:15'));
+check('says when the board was captured', contains($stale, 'as it stood') && contains($stale, ', at 08:15'));
+check('and how long ago that was, so a board left overnight cannot pass for this morning', preg_match('/as it stood \d+d ago, at 08:15/', $stale) === 1);
 check('still shows the last good board', contains($stale, 'Room 4'));
 
 $dead = board_page(null, $config, $zone, null, 'connection refused');

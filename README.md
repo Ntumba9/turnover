@@ -176,7 +176,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 
 ### When the API is down
 
-- It keeps the last board that was true in `board/cache/` and shows it with a banner saying when it was captured. A screen on the wall goes stale rather than blank.
+- It keeps the last board that was true in `board/cache/` and shows it with a banner saying when it was captured and how long ago that was ("as it stood 3h ago, at 07:32"), so a board left on a wall overnight cannot pass for this morning's. A screen on the wall goes stale rather than blank.
 - With no cached board it answers 503 with a plain page: the server is not answering, nothing here is a guess, it will fill in by itself. It does not invent rooms or show zeros that look like real counts.
 - The reason is printed in small type at the bottom for whoever maintains the host.
 
@@ -186,7 +186,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-97 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+98 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 

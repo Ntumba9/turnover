@@ -386,8 +386,12 @@ function board_page(
     $html[] = '</header>';
 
     if ($staleAt !== null) {
+        // How old the picture is, not only when it was taken: a board left on a wall
+        // overnight should not read as this morning's.
         $when = board_clock($staleAt, $zone);
-        $html[] = '<p class="banner">The server is not answering. This is the board as it stood at ' . e($when) . '.</p>';
+        $age = board_age($staleAt, $zone, $now);
+        $standing = $age === '' ? 'at ' . $when : $age . ', at ' . $when;
+        $html[] = '<p class="banner">The server is not answering. This is the board as it stood ' . e($standing) . '.</p>';
     } elseif ($state === null) {
         $html[] = '<p class="banner">The server is not answering and there is no earlier board to show.</p>';
         $html[] = '<p class="quiet">Nothing on this page is a guess. It fills in by itself when the server answers again.</p>';
