@@ -109,6 +109,48 @@ class BuildReportTest(unittest.TestCase):
         self.assertEqual([line.room for line in report.removals], ["Room 6"])
         self.assertEqual(report.changes, [])
 
+    def test_an_urgent_ticket_still_open_is_named_at_handover(self):
+        urgent = Item(
+            id="id-Room 2",
+            kind="maintenance",
+            room="Room 2",
+            service_date="2026-12-24",
+            updated_at=at(6),
+            fields={
+                "status": FieldState(value="open", rev=1, actor="Nomsa", updated_at=at(9)),
+                "assignee": FieldState(value=None, rev=1, actor="Nomsa", updated_at=at(9)),
+                "priority": FieldState(value="urgent", rev=1, actor="Nomsa", updated_at=at(9)),
+                "note": FieldState(value="Ceiling coming down.", rev=1, actor="Nomsa", updated_at=at(9)),
+            },
+        )
+        finished = Item(
+            id="id-Room 3",
+            kind="maintenance",
+            room="Room 3",
+            service_date="2026-12-24",
+            updated_at=at(6),
+            fields={
+                "status": FieldState(value="done", rev=2, actor="Nomsa", updated_at=at(11)),
+                "priority": FieldState(value="urgent", rev=1, actor="Nomsa", updated_at=at(9)),
+                "note": FieldState(value="Fixed.", rev=1, actor="Nomsa", updated_at=at(9)),
+            },
+        )
+        report = self.build(items=[urgent, finished], changes=[])
+        self.assertEqual([ticket.room for ticket in report.urgent], ["Room 2"], "a finished urgent ticket is not waiting for anybody")
+        self.assertTrue(report.needs_a_person)
+
+        from turnover_report.render import render
+
+        text = render(report)
+        self.assertIn("## Urgent tickets", text)
+        self.assertIn("Room 2", text)
+        self.assertIn("urgent since 09:00", text)
+        self.assertNotIn("Room 3", text)
+
+        from turnover_report.render import headline
+
+        self.assertIn("1 thing needs a person", headline(report), "an urgent ticket counts as something needing a person")
+
     def test_a_room_removed_and_put_back_in_the_same_shift_is_not_reported_as_gone(self):
         back = item("Room 6")
         tombstone = Change(

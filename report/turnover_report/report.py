@@ -20,6 +20,7 @@ from .model import (
     OverdueRoom,
     RemovalLine,
     Report,
+    UrgentTicket,
 )
 
 FIELD_NAMES = {
@@ -173,6 +174,28 @@ def build_report(
             )
     overdue.sort(key=lambda room: room.room)
 
+    # An urgent ticket is the one thing in this report that must not wait for the
+    # morning: somebody wrote "urgent" on it and nobody has finished it.
+    urgent: list[UrgentTicket] = []
+    for item in live.values():
+        if item.kind != "maintenance":
+            continue
+        if item.text("priority") != "urgent":
+            continue
+        status = item.text("status")
+        if status == "done":
+            continue
+        state = item.fields.get("status")
+        urgent.append(
+            UrgentTicket(
+                room=item.room,
+                status=status,
+                assignee=item.text("assignee") or "nobody",
+                since=state.updated_at if state else item.updated_at,
+            )
+        )
+    urgent.sort(key=lambda ticket: (ticket.since, ticket.room))
+
     change_lines.sort(key=lambda line: (line.at, line.room))
     return Report(
         day=day.isoformat(),
@@ -181,4 +204,5 @@ def build_report(
         removals=removals,
         conflicts=sorted(open_conflicts, key=lambda conflict: conflict.since),
         overdue=overdue,
+        urgent=urgent,
     )

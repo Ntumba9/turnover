@@ -28,7 +28,7 @@ def age(moment, now) -> str:
 
 def headline(report: Report) -> str:
     """One line for the log, whatever the shift looked like."""
-    waiting = len(report.conflicts) + len(report.overdue)
+    waiting = len(report.conflicts) + len(report.overdue) + len(report.urgent)
     if report.is_quiet:
         return f"Turnover {report.day}: nothing changed, nothing waiting."
     if waiting == 0:
@@ -77,6 +77,16 @@ def render(report: Report) -> str:
             lines.append(
                 f"- {clock(change.at)} · {change.room} · {field_name(change.field).lower()}: "
                 f"\"{change.value}\" by {change.actor}"
+            )
+        lines.append("")
+
+    if report.urgent:
+        lines.append("## Urgent tickets")
+        lines.append("")
+        for ticket in report.urgent:
+            lines.append(
+                f"- **{ticket.room}** · {ticket.status.replace('_', ' ')}, assigned to {ticket.assignee}, "
+                f"urgent since {clock(ticket.since)} ({age(ticket.since, report.generated_at)})"
             )
         lines.append("")
 

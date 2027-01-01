@@ -248,10 +248,10 @@ Both call `python3 -m turnover_report.cli --config /etc/turnover/report.json --q
 ### What is tested
 
 ```bash
-npm run report:test     # 22 tests, no dependencies beyond the standard library
+npm run report:test     # 23 tests, no dependencies beyond the standard library
 ```
 
-`report/tests/test_report.py` pins the rules: only today's changes, a conflict needs a person, a removal conflict reads as a removal, a dirty room is overdue only after checkout and carries the time it went dirty, a maintenance ticket is never overdue, a tombstone becomes one removal line and its old writes are dropped, a room removed and put back in the same shift says so instead of reading as gone. `report/tests/test_cli.py` runs the job against a fake API: a shift with changes writes the file and exits `0`, an open conflict exits `1`, a quiet shift writes nothing, an unreachable API exits `2` with no file, sending is off by default, and sending switched on sends exactly one message. `report/tests/test_render.py` pins what the handoff says about an overdue room: the time it went dirty and how long ago that was, in minutes, hours or days, without saying the same thing twice.
+`report/tests/test_report.py` pins the rules: only today's changes, a conflict needs a person, a removal conflict reads as a removal, a dirty room is overdue only after checkout and carries the time it went dirty, a maintenance ticket is never overdue, a tombstone becomes one removal line and its old writes are dropped, a room removed and put back in the same shift says so instead of reading as gone, and an urgent ticket that is still open is named at handover and counted as something needing a person. `report/tests/test_cli.py` runs the job against a fake API: a shift with changes writes the file and exits `0`, an open conflict exits `1`, a quiet shift writes nothing, an unreachable API exits `2` with no file, sending is off by default, and sending switched on sends exactly one message. `report/tests/test_render.py` pins what the handoff says about an overdue room: the time it went dirty and how long ago that was, in minutes, hours or days, without saying the same thing twice.
 
 ## Where the code is
 

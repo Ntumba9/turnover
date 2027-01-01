@@ -90,6 +90,16 @@ class OverdueRoom:
 
 
 @dataclass(frozen=True)
+class UrgentTicket:
+    """A ticket somebody called urgent that is still open at handover."""
+
+    room: str
+    status: str
+    assignee: str
+    since: datetime
+
+
+@dataclass(frozen=True)
 class OpenConflict:
     room: str
     kind: str
@@ -112,12 +122,13 @@ class Report:
     removals: list[RemovalLine] = field(default_factory=list)
     conflicts: list[OpenConflict] = field(default_factory=list)
     overdue: list[OverdueRoom] = field(default_factory=list)
+    urgent: list[UrgentTicket] = field(default_factory=list)
 
     @property
     def needs_a_person(self) -> bool:
-        return bool(self.conflicts or self.overdue)
+        return bool(self.conflicts or self.overdue or self.urgent)
 
     @property
     def is_quiet(self) -> bool:
         """Nothing happened and nothing is waiting."""
-        return not (self.changes or self.removals or self.conflicts or self.overdue)
+        return not (self.changes or self.removals or self.conflicts or self.overdue or self.urgent)
