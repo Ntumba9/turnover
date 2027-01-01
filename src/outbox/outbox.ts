@@ -1,5 +1,5 @@
 import type { FieldKey, ItemKind } from '../domain/fields.js';
-import type { ChangeRow, CreateOp, DeleteOp, Op, OpResult, SetOp, SyncResponse } from '../sync/protocol.js';
+import type { ChangeRow, CreateOp, DeleteOp, Op, OpResult, RestoreOp, SetOp, SyncResponse } from '../sync/protocol.js';
 
 export interface PendingOp {
     op: Op;
@@ -36,6 +36,7 @@ export interface SyncClient {
 export interface FlushReport {
     applied: OpResult[];
     removed: OpResult[];
+    restored: OpResult[];
     conflicts: OpResult[];
     rejected: OpResult[];
     changes: ChangeRow[];
@@ -230,12 +231,36 @@ export class Outbox {
     }
 
     /**
+     * Puts a removed room back. A removal still in the queue is taken out of it,
+     * and the room never left this phone; a removal the server already took is
+     * answered with a restore that goes through the queue like any other write.
+     */
+    async restore(itemId: string): Promise<string | null> {
+        const pending = await this.store.all();
+        const removal = pending.find((entry) => entry.op.type === 'delete' && entry.op.itemId === itemId);
+        if (removal) {
+            await this.store.remove(removal.op.opId);
+            return null;
+        }
+        const already = pending.find((entry) => entry.op.type === 'restore' && entry.op.itemId === itemId);
+        if (already) return already.op.opId;
+        const op: RestoreOp = {
+            type: 'restore',
+            opId: crypto.randomUUID(),
+            itemId,
+            clientTs: new Date().toISOString(),
+        };
+        await this.store.save({ op, attempts: 0 });
+        return op.opId;
+    }
+
+    /**
      * Sends everything queued in one batch. A transport error leaves the queue
      * intact, so the next flush sends the same operation ids.
      */
     async flush(cursor = 0): Promise<FlushReport> {
         const pending = await this.store.all();
-        const report: FlushReport = { applied: [], removed: [], conflicts: [], rejected: [], changes: [], cursor };
+        const report: FlushReport = { applied: [], removed: [], restored: [], conflicts: [], rejected: [], changes: [], cursor };
 
         if (pending.length === 0) return report;
 
@@ -260,6 +285,8 @@ export class Outbox {
             } else if (result.status === 'deleted') {
                 report.removed.push(result);
                 this.local.remove(result.itemId);
+            } else if (result.status === 'restored') {
+                report.restored.push(result);
             } else if (result.status === 'conflict') report.conflicts.push(result);
             else report.rejected.push(result);
         }

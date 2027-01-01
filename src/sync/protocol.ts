@@ -34,11 +34,24 @@ export interface DeleteOp {
     clientTs?: string;
 }
 
-export type Op = CreateOp | SetOp | DeleteOp;
+/**
+ * Putting a removed room back. The row was kept when it was removed, so this
+ * asks for the same room, with its fields and its history as they were, rather
+ * than a new one under the same name.
+ */
+export interface RestoreOp {
+    type: 'restore';
+    opId: string;
+    itemId: string;
+    clientTs?: string;
+}
+
+export type Op = CreateOp | SetOp | DeleteOp | RestoreOp;
 
 export type OpResult =
     | { opId: string; status: 'applied'; itemId: string; revs: Partial<Record<FieldKey, number>>; seq: number }
     | { opId: string; status: 'deleted'; itemId: string; seq: number }
+    | { opId: string; status: 'restored'; itemId: string; seq: number }
     | {
           opId: string;
           status: 'conflict';

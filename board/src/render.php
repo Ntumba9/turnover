@@ -506,7 +506,7 @@ function board_page(
     }
     $html[] = '</section>';
 
-    $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too.</footer>';
+    $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too, and comes back when a phone puts it back.</footer>';
     $html[] = '</main>';
     $html[] = '</body>';
     $html[] = '</html>';

@@ -105,3 +105,64 @@ test('a dropped connection keeps the queue, and the retry applies once', async (
 
     await db.close();
 });
+
+test('a removal that has not left the phone is taken back out of the queue', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    const outbox = new Outbox(new MemoryOutboxStore(), realClient(db), { deviceId: 'phone-a', actor: 'Nomsa' });
+
+    await outbox.create({
+        id: itemId,
+        kind: 'housekeeping',
+        room: 'Room 4',
+        serviceDate: '2026-12-21',
+        fields: { status: 'dirty' },
+    });
+    await outbox.flush();
+
+    assert.ok(await outbox.remove(itemId), 'the removal is queued');
+    assert.equal((await outbox.pending()).length, 1);
+
+    assert.equal(await outbox.restore(itemId), null, 'nothing to send: the room never left this phone');
+    assert.equal((await outbox.pending()).length, 0);
+    assert.ok(outbox.localState().get(itemId), 'the room is still on the phone');
+
+    const report = await outbox.flush();
+    assert.equal(report.removed.length + report.restored.length, 0);
+    const item = await getItem(db, itemId);
+    assert.equal(item?.fields.status?.value, 'dirty', 'the server never heard about the removal');
+
+    await db.close();
+});
+
+test('a removal the server took comes back as a restore on the queue, once', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    const outbox = new Outbox(new MemoryOutboxStore(), realClient(db), { deviceId: 'phone-a', actor: 'Nomsa' });
+
+    await outbox.create({
+        id: itemId,
+        kind: 'housekeeping',
+        room: 'Room 4',
+        serviceDate: '2026-12-21',
+        fields: { status: 'dirty' },
+    });
+    await outbox.flush();
+    await outbox.remove(itemId);
+    const gone = await outbox.flush();
+    assert.equal(gone.removed.length, 1);
+    assert.equal(outbox.localState().get(itemId), undefined, 'the phone dropped it when the server said so');
+    assert.equal(await getItem(db, itemId), null);
+
+    const opId = await outbox.restore(itemId);
+    assert.ok(opId);
+    assert.equal(await outbox.restore(itemId), opId, 'a second press does not queue a second restore');
+
+    const report = await outbox.flush();
+    assert.equal(report.restored.length, 1);
+    const item = await getItem(db, itemId);
+    assert.equal(item?.fields.status?.value, 'dirty');
+    assert.ok(outbox.localState().get(itemId) === undefined, 'the fields come back on the pull, not from the queue');
+
+    await db.close();
+});

@@ -10,7 +10,7 @@ import {
     type ItemKind,
 } from '../domain/fields.js';
 import { pullChanges } from './read.js';
-import type { CreateOp, DeleteOp, Op, OpResult, SetOp, SyncRequest, SyncResponse } from './protocol.js';
+import type { CreateOp, DeleteOp, Op, OpResult, RestoreOp, SetOp, SyncRequest, SyncResponse } from './protocol.js';
 
 interface Who {
     deviceId: string;
@@ -54,6 +54,7 @@ function shapeProblem(op: Op): string | null {
         if (!Number.isInteger(op.baseRev) || op.baseRev < 0) return 'baseRev must be a non-negative integer';
         return null;
     }
+    if (op.type === 'restore') return null;
     if (op.type === 'delete') {
         if (!op.base || typeof op.base !== 'object' || Array.isArray(op.base)) return 'base must be an object of field versions';
         for (const [field, rev] of Object.entries(op.base)) {
@@ -104,7 +105,13 @@ async function applyOne(tx: Db, op: Op, who: Who): Promise<OpResult> {
     }
 
     const result =
-        op.type === 'create' ? await applyCreate(tx, op, who) : op.type === 'set' ? await applySet(tx, op, who) : await applyDelete(tx, op, who);
+        op.type === 'create'
+            ? await applyCreate(tx, op, who)
+            : op.type === 'set'
+              ? await applySet(tx, op, who)
+              : op.type === 'delete'
+                ? await applyDelete(tx, op, who)
+                : await applyRestore(tx, op, who);
     await tx.query('UPDATE operation SET outcome = $2, result = $3::jsonb WHERE op_id = $1', [
         op.opId,
         result.status,
@@ -295,6 +302,37 @@ async function tombstone(
         [itemId],
     );
     return { opId, status: 'deleted', itemId, seq: Number(change.rows[0]?.seq ?? 0) };
+}
+
+/**
+ * Putting a removed room back. The removal kept the row, so the room returns
+ * with the fields and history it had: nothing is rebuilt and nothing is guessed.
+ * A restore that arrives twice, or after somebody else has already put the room
+ * back, changes nothing and says so.
+ */
+async function applyRestore(tx: Db, op: RestoreOp, who: Who): Promise<OpResult> {
+    const found = await tx.query<{ deleted_at: Date | string | null; room: string; kind: ItemKind }>(
+        'SELECT deleted_at, room, kind FROM work_item WHERE id = $1 AND session_id = $2 FOR UPDATE',
+        [op.itemId, who.session],
+    );
+    const item = found.rows[0];
+    if (!item) return reject(op, 'unknown item');
+    if (!item.deleted_at) return { opId: op.opId, status: 'restored', itemId: op.itemId, seq: 0 };
+
+    await tx.query('UPDATE work_item SET deleted_at = NULL, updated_at = now() WHERE id = $1', [op.itemId]);
+    const change = await tx.query<{ seq: string }>(
+        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+         VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5, $6) RETURNING seq`,
+        [
+            op.itemId,
+            JSON.stringify({ deleted: false, room: item.room, kind: item.kind, at: new Date().toISOString() }),
+            who.actor,
+            who.deviceId,
+            op.opId,
+            who.session,
+        ],
+    );
+    return { opId: op.opId, status: 'restored', itemId: op.itemId, seq: Number(change.rows[0]?.seq ?? 0) };
 }
 
 /**

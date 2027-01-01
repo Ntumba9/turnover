@@ -3,7 +3,7 @@ import test from 'node:test';
 import { seedDemo } from '../src/demo/seed.js';
 import { startServer } from '../src/server.js';
 import { applyBatch } from '../src/sync/apply.js';
-import type { DeleteOp } from '../src/sync/protocol.js';
+import type { DeleteOp, RestoreOp } from '../src/sync/protocol.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from '../src/sync/read.js';
 import { bootstrap, device, openConflicts, pull, resolve } from './devices.js';
 import { count, createItem, freshDb, setField } from './helpers.js';
@@ -12,6 +12,10 @@ const ROOM_4 = '11111111-1111-4111-8111-111111111104';
 
 function deleteOp(itemId: string, base: DeleteOp['base']): DeleteOp {
     return { type: 'delete', opId: crypto.randomUUID(), itemId, base, clientTs: '2026-12-20T06:05:00.000Z' };
+}
+
+function restoreOp(itemId: string): RestoreOp {
+    return { type: 'restore', opId: crypto.randomUUID(), itemId, clientTs: '2026-12-20T06:20:00.000Z' };
 }
 
 test('removing a room takes it out of the list and leaves one tombstone for the other phones', async () => {
@@ -246,4 +250,105 @@ test('the room disappears from the other phone, and a delete against an edit com
     await pull(server.url, housekeeping);
     assert.notEqual(housekeeping.local.get(ROOM_4), undefined, 'and it stays on the other phone too');
     assert.equal(housekeeping.local.get(ROOM_4)?.fields.note?.value, 'Carpet shampooed, still drying.');
+});
+
+test('a removed room comes back as it was, with its notes and its history', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [createItem(itemId, { status: 'dirty', assignee: 'Nomsa', note: '' })],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [setField(itemId, 'note', 'Guest left a bag in the wardrobe.', 1)],
+    });
+    const removed = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [deleteOp(itemId, { status: 1, assignee: 1, note: 2 })],
+    });
+    assert.equal(removed.results[0]?.status, 'deleted');
+    assert.deepEqual(await listItems(db), []);
+
+    const op = restoreOp(itemId);
+    const putBack = await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [op] });
+    assert.equal(putBack.results[0]?.status, 'restored');
+
+    const items = await listItems(db);
+    assert.equal(items.length, 1, 'the room is on the list again');
+    const item = await getItem(db, itemId);
+    assert.equal(item?.room, 'Room 4');
+    assert.equal(item?.fields.note?.value, 'Guest left a bag in the wardrobe.', 'the note came back with it');
+    assert.equal(item?.fields.note?.rev, 2, 'and the version, so a phone still holding it does not see a conflict');
+
+    const record = putBack.changes.filter((change) => change.field === 'record');
+    const back = record.filter((change) => (change.value as { deleted?: boolean }).deleted === false);
+    assert.equal(back.length, 1, 'one change tells every phone the room is back');
+    assert.equal(back[0]?.actor, 'Thabo');
+    assert.equal(record.length, 2, 'a phone that was away sees the removal and then the restore, in that order');
+
+    // The same restore again, as if the response had been lost: nothing changes.
+    const replay = await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [op] });
+    assert.equal(replay.results[0]?.status, 'restored');
+    assert.equal(replay.results[0]?.seq, putBack.results[0]?.seq, 'the replay returns the result the first send stored');
+    assert.equal((await pullChanges(db, 0)).changes.filter((change) => change.field === 'record').length, 2);
+
+    await db.close();
+});
+
+test('putting back a room nobody removed changes nothing and says so', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [createItem(itemId, { status: 'dirty' })],
+    });
+
+    const result = await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [restoreOp(itemId)] });
+    assert.equal(result.results[0]?.status, 'restored');
+    assert.equal(result.results[0]?.seq, 0);
+    assert.equal((await listItems(db)).length, 1);
+    assert.equal((await pullChanges(db, 0)).changes.filter((change) => change.field === 'record').length, 0);
+
+    await db.close();
+});
+
+test('a restore for a room the server has never heard of is refused', async () => {
+    const db = await freshDb();
+    const result = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [restoreOp(crypto.randomUUID())],
+    });
+    assert.equal(result.results[0]?.status, 'rejected');
+    assert.equal((result.results[0] as { reason: string }).reason, 'unknown item');
+
+    await db.close();
+});
+
+test('a room removed and put back is one room, not two on the day', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [createItem(itemId, { status: 'dirty' })],
+    });
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [deleteOp(itemId, { status: 1 })] });
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [restoreOp(itemId)] });
+
+    // The phone that was away never saw the removal, and adds Room 4 again.
+    const again = await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [createItem(crypto.randomUUID(), { status: 'dirty' })],
+    });
+    assert.equal(again.results[0]?.status, 'rejected', 'the room is live again, so a second one is refused');
+    assert.equal((await listItems(db)).length, 1);
+
+    await db.close();
 });

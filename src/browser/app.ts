@@ -337,7 +337,10 @@ class App {
         try {
             sent = (await this.outbox.pending()).map((entry) => entry.op);
             if (sent.length > 0) {
-                const names = new Map(this.local.list().map((item) => [item.id, item.room]));
+                const names = new Map([
+                    ...this.local.list().map((item) => [item.id, item.room] as [string, string]),
+                    ...[...this.removed.entries()].map(([id, entry]) => [id, entry.room] as [string, string]),
+                ]);
                 const report = await this.outbox.flush(this.cursor);
                 this.cursor = report.cursor;
                 await this.db.put('meta', this.cursor, 'cursor');
@@ -401,16 +404,36 @@ class App {
     private async recordFlush(report: FlushReport, sent: Op[], names: Map<string, string>): Promise<void> {
         for (const change of report.changes) this.noteChange(change);
         const results = new Map(
-            [...report.applied, ...report.removed, ...report.conflicts, ...report.rejected].map((result) => [result.opId, result]),
+            [...report.applied, ...report.removed, ...report.restored, ...report.conflicts, ...report.rejected].map((result) => [
+                result.opId,
+                result,
+            ]),
         );
         for (const op of sent) {
             const result = results.get(op.opId);
             if (!result) continue;
             const room = op.type === 'create' ? op.room : names.get(op.itemId) ?? 'Room';
-            const field = op.type === 'create' ? 'new item' : op.type === 'delete' ? 'record' : op.field;
-            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : op.type === 'delete' ? 'removed' : text(op.value);
+            const field = op.type === 'create' ? 'new item' : op.type === 'set' ? op.field : 'record';
+            const value =
+                op.type === 'create'
+                    ? Object.keys(op.fields).join(', ')
+                    : op.type === 'set'
+                      ? text(op.value)
+                      : op.type === 'delete'
+                        ? 'removed'
+                        : 'put back';
             const at = new Date().toISOString();
-            if (result.status === 'deleted') {
+            if (result.status === 'restored') {
+                await this.log.append({
+                    at,
+                    kind: 'applied',
+                    room,
+                    field,
+                    value,
+                    opId: op.opId,
+                    detail: 'back on the server; every phone gets it again on its next pull',
+                });
+            } else if (result.status === 'deleted') {
                 if (this.selected === result.itemId) this.selected = null;
                 await this.log.append({
                     at,
@@ -455,6 +478,15 @@ class App {
                 await this.log.append({ at, kind: 'rejected', room, field, value, opId: op.opId, detail: result.reason });
             }
         }
+        // A room that was put back is one this phone no longer holds: the fields
+        // have to come from the server before it can be shown again.
+        const putBack = report.changes.some(
+            (change) =>
+                change.field === 'record' &&
+                (change.value as { deleted?: boolean } | null)?.deleted === false &&
+                !this.local.get(change.itemId),
+        );
+        if (putBack) await this.fetchItems();
         this.conflicts = await this.api.conflicts();
     }
 
@@ -510,6 +542,11 @@ class App {
                 actor: change.actor,
                 at: change.at,
             });
+        } else if (value?.deleted === false) {
+            const known = this.removed.delete(change.itemId);
+            if (this.removedOpen === change.itemId) this.removedOpen = null;
+            // A phone that was still saying the removal was queued has to stop saying it.
+            if (known) this.notice = `${value.room ?? 'The room'} is back on the list.`;
         }
     }
 
@@ -722,6 +759,39 @@ class App {
             this.selected = null;
             this.notice = 'That room never left this phone, so it is gone.';
         }
+        await this.refresh();
+        this.render();
+        if (this.syncOn) await this.sync();
+    }
+
+    /**
+     * Putting a room back. A removal that never left this phone is taken out of
+     * the queue and the room stays; one the server has already taken goes back as
+     * a change like any other, so it works with no signal and lands exactly once.
+     */
+    private async restoreItem(itemId: string): Promise<void> {
+        const room = this.removed.get(itemId)?.room ?? this.local.get(itemId)?.room ?? 'Room';
+        const cancelled = this.queued.some((entry) => entry.op.type === 'delete' && entry.op.itemId === itemId);
+        const opId = await this.outbox.restore(itemId);
+        await this.log.append({
+            at: new Date().toISOString(),
+            kind: opId === null ? 'applied' : 'queued',
+            room,
+            field: 'record',
+            value: 'put back',
+            opId: opId ?? undefined,
+            detail:
+                opId === null
+                    ? 'the removal never left this phone, so the room is kept'
+                    : 'put back on this phone, waiting for a connection',
+        });
+        if (this.removedOpen === itemId) this.removedOpen = null;
+        if (opId === null) this.selected = itemId;
+        this.notice =
+            opId === null
+                ? `${room} is kept. The removal is out of the queue.`
+                : `${room} goes back with the next sync.`;
+        if (cancelled) this.confirmRemove = null;
         await this.refresh();
         this.render();
         if (this.syncOn) await this.sync();
@@ -948,10 +1018,25 @@ class App {
                 'All rooms',
             ),
             el('div', { class: 'detail-head' }, el('h2', {}, entry?.room ?? 'A room'), el('span', { class: 'pill' }, 'Removed')),
+            el('p', { class: 'meta' }, entry ? `${entry.actor} removed it at ${clock(entry.at)}.` : 'This room is gone.'),
+        );
+        const waiting = this.queued.some((queued) => queued.op.type === 'restore' && queued.op.itemId === itemId);
+        section.append(
+            el(
+                'div',
+                { class: 'actions' },
+                waiting
+                    ? el('p', { class: 'fine' }, 'Put back on this phone. It reaches the server with the next sync.')
+                    : el(
+                          'button',
+                          { class: 'btn primary', onclick: () => void this.restoreItem(itemId) },
+                          'Put this room back',
+                      ),
+            ),
             el(
                 'p',
-                { class: 'meta' },
-                entry ? `${entry.actor} removed it at ${clock(entry.at)}. Nothing here can be changed.` : 'This room is gone.',
+                { class: 'fine' },
+                'It comes back as it was, with its notes and its history, on every phone. Nothing else here can be changed.',
             ),
         );
         section.append(el('h3', { class: 'label' }, 'What happened'), this.historyToggle());
@@ -1443,7 +1528,19 @@ class App {
         if (history !== '') section.append(history);
         else if (this.histories.has(item.id)) section.append(el('p', { class: 'fine' }, 'No decisions yet.'));
 
-        section.append(
+        const removalWaiting = this.queued.some((queued) => queued.op.type === 'delete' && queued.op.itemId === item.id);
+        if (removalWaiting) {
+            section.append(
+                el('h3', { class: 'label' }, 'Remove'),
+                el('p', { class: 'fine' }, 'The removal is on this phone and has not reached the server yet.'),
+                el(
+                    'div',
+                    { class: 'actions' },
+                    el('button', { class: 'btn primary', onclick: () => void this.restoreItem(item.id) }, 'Keep this room'),
+                ),
+            );
+        } else
+            section.append(
             el('h3', { class: 'label' }, 'Remove'),
             this.confirmRemove === item.id
                 ? el(
@@ -1616,8 +1713,15 @@ class App {
         for (const entry of this.queued) {
             const op = entry.op;
             const room = op.type === 'create' ? op.room : this.local.get(op.itemId)?.room ?? 'Room';
-            const field = op.type === 'create' ? 'new item' : op.type === 'delete' ? 'record' : op.field;
-            const value = op.type === 'create' ? Object.keys(op.fields).join(', ') : op.type === 'delete' ? 'removed' : text(op.value);
+            const field = op.type === 'create' ? 'new item' : op.type === 'set' ? op.field : 'record';
+            const value =
+                op.type === 'create'
+                    ? Object.keys(op.fields).join(', ')
+                    : op.type === 'set'
+                      ? text(op.value)
+                      : op.type === 'delete'
+                        ? 'removed'
+                        : 'put back';
             const written = waitingFor.get(op.opId)?.at;
             section.append(
                 el(
