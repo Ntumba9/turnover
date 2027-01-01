@@ -1,5 +1,5 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
-import { addDays, todayIso } from '../domain/days.js';
+import { addDays, shouldFollowToday, todayIso } from '../domain/days.js';
 import { duplicateOf, onlyMine, statusCounts } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
@@ -171,6 +171,8 @@ class App {
     private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
     /** Whether this phone is showing only its owner's rooms. Off until somebody asks. */
     private mineOnly = false;
+    /** The date this screen was last drawn for, so a phone open past midnight notices. */
+    private seenDay = todayIso();
     private selected: string | null = null;
     private confirmRemove: string | null = null;
     private readonly drafts = new Map<string, string>();
@@ -220,12 +222,25 @@ class App {
         if (this.syncOn) await this.sync();
         window.addEventListener('online', () => this.wake());
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') this.wake();
+            if (document.visibilityState === 'visible') {
+                this.followTheDay();
+                this.wake();
+            }
         });
         // The countdown is display only: it keeps the line honest while the phone waits.
         window.setInterval(() => {
             if (this.retryAt !== null) this.render();
         }, 1000);
+        // A phone left open across midnight was still showing yesterday's rooms.
+        window.setInterval(() => this.followTheDay(), 60_000);
+    }
+
+    /** Moves to the new day when the date has turned over, unless somebody picked a day. */
+    private followTheDay(): void {
+        const now = todayIso();
+        if (!shouldFollowToday(this.day, this.seenDay, now)) return;
+        this.seenDay = now;
+        this.render();
     }
 
     /** Something suggests the network is back: try now instead of waiting out the backoff. */

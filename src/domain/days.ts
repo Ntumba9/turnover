@@ -18,3 +18,13 @@ export function addDays(iso: string, days: number): string {
 export function isIsoDay(value: string): boolean {
     return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
 }
+
+/**
+ * Whether a phone that has been open since before midnight should move itself on to
+ * the new day. It does when nobody has picked a day by hand and the date has turned
+ * over; a phone showing a day somebody chose is left where they put it.
+ */
+export function shouldFollowToday(picked: string | null, seen: string, now: string): boolean {
+    if (picked !== null) return false;
+    return seen !== now;
+}

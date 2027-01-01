@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, isIsoDay, todayIso } from '../src/domain/days.js';
+import { addDays, isIsoDay, shouldFollowToday, todayIso } from '../src/domain/days.js';
 
 test('a day later is the next day, across months and years', () => {
     assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -24,4 +24,16 @@ test('only a plain day is a day', () => {
     assert.ok(!isIsoDay('31 December'));
     assert.ok(!isIsoDay('2026-12-31T10:00:00Z'));
     assert.ok(!isIsoDay('2026-13-01'));
+});
+
+test('a phone open past midnight moves itself to the new day', () => {
+    assert.equal(shouldFollowToday(null, '2026-12-31', '2027-01-01'), true);
+});
+
+test('a phone showing the day somebody picked stays on it', () => {
+    assert.equal(shouldFollowToday('2026-12-30', '2026-12-31', '2027-01-01'), false);
+});
+
+test('nothing moves while the date is the same', () => {
+    assert.equal(shouldFollowToday(null, '2027-01-01', '2027-01-01'), false);
 });
