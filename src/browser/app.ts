@@ -868,6 +868,39 @@ class App {
         this.render();
     }
 
+    /**
+     * A picture on the room itself. The housekeeper is in front of the stain and the
+     * front desk needs to see it, so it goes on the room rather than on a ticket
+     * somebody has to raise first. Shrunk here, queued like the ticket's picture,
+     * and written as a field change so it syncs and can be replaced or removed.
+     */
+    private async pickRoomPhoto(item: LocalItem, file: File | null): Promise<void> {
+        if (!file) return;
+        try {
+            const shrunk = await shrinkPhoto(file);
+            const id = crypto.randomUUID();
+            this.photoUrls.set(id, URL.createObjectURL(shrunk.blob));
+            await this.photos.queue({
+                id,
+                itemId: item.id,
+                mime: shrunk.mime,
+                width: shrunk.width,
+                height: shrunk.height,
+                blob: shrunk.blob,
+            });
+            await this.write(item.id, 'photo', id);
+            this.notice = `Picture on ${item.room}, ${Math.round(shrunk.bytes / 1024)} KB. It goes with the next sync.`;
+        } catch (error) {
+            this.notice = describe(error);
+            this.render();
+        }
+    }
+
+    private async clearRoomPhoto(item: LocalItem): Promise<void> {
+        await this.write(item.id, 'photo', null);
+        this.notice = `Picture taken off ${item.room}. The old one stays in the history.`;
+    }
+
     private draftPhotoView(item: LocalItem): HTMLElement | '' {
         const draft = this.draftPhotos.get(item.id);
         if (!draft) return '';
@@ -1365,8 +1398,8 @@ class App {
             ),
             el('p', { class: 'meta' }, `${assignee}, ${item.kind === 'maintenance' ? 'maintenance' : 'housekeeping'}`),
             note ? el('p', { class: 'note' }, note) : null,
-            item.kind === 'maintenance' && this.photoSrc(item)
-                ? el('img', { class: 'photo thumb', src: this.photoSrc(item) ?? '', alt: `Picture on the ticket for ${item.room}` })
+            this.photoSrc(item)
+                ? el('img', { class: 'photo thumb', src: this.photoSrc(item) ?? '', alt: `Picture on ${item.room}` })
                 : null,
             el(
                 'div',
@@ -1449,7 +1482,38 @@ class App {
             ),
         );
 
-        if (this.photoSrc(item)) {
+        if (item.kind === 'housekeeping') {
+            const picture = this.photoSrc(item);
+            section.append(
+                el('h3', { class: 'label' }, 'Picture'),
+                picture
+                    ? el('img', { class: 'photo', src: picture, alt: `Picture on ${item.room}` })
+                    : el(
+                          'p',
+                          { class: 'fine' },
+                          'A picture of what is wrong goes on the room, so the front desk sees it without walking over.',
+                      ),
+                el(
+                    'div',
+                    { class: 'actions' },
+                    el(
+                        'label',
+                        { class: 'pick', 'data-focus': `room-photo-${item.id}` },
+                        picture ? 'Replace the picture' : 'Add a picture',
+                        el('input', {
+                            type: 'file',
+                            accept: 'image/*',
+                            capture: 'environment',
+                            onchange: (event: Event) =>
+                                void this.pickRoomPhoto(item, (event.target as HTMLInputElement).files?.[0] ?? null),
+                        }),
+                    ),
+                    picture
+                        ? el('button', { class: 'btn ghost', onclick: () => void this.clearRoomPhoto(item) }, 'Remove the picture')
+                        : null,
+                ),
+            );
+        } else if (this.photoSrc(item)) {
             section.append(
                 el('h3', { class: 'label' }, 'Picture'),
                 el('img', { class: 'photo', src: this.photoSrc(item) ?? '', alt: `Picture on the ticket for ${item.room}` }),

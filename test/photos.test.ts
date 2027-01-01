@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startServer } from '../src/server.js';
 import { applyBatch } from '../src/sync/apply.js';
+import { getItem } from '../src/sync/read.js';
 import { PhotoQueue, type PendingPhoto, type PhotoStore } from '../src/outbox/photos.js';
 import { freshDb } from './helpers.js';
 
@@ -125,7 +126,7 @@ test('only a jpeg or png on a room that exists is accepted', async () => {
     });
 });
 
-test('a ticket can carry a picture id, and only a maintenance ticket can', async () => {
+test('a room carries a picture id whatever kind it is, and priority stays a maintenance idea', async () => {
     await withServer(async (_url, db) => {
         const itemId = await makeTicket(db);
         const photoId = crypto.randomUUID();
@@ -152,13 +153,31 @@ test('a ticket can carry a picture id, and only a maintenance ticket can', async
                 },
             ],
         });
-        const refused = await applyBatch(db, {
+        // The housekeeper is the one standing in front of the stain, so the picture
+        // goes on the room itself, not only on a ticket somebody else raises.
+        const onRoom = await applyBatch(db, {
             deviceId: 'phone-housekeeping',
             actor: 'Nomsa',
             ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: housekeeping, field: 'photo', value: photoId, baseRev: 0 }],
         });
+        assert.equal(onRoom.results[0]?.status, 'applied');
+        assert.equal((await getItem(db, housekeeping))?.fields.photo?.value, photoId);
+
+        const off = await applyBatch(db, {
+            deviceId: 'phone-housekeeping',
+            actor: 'Nomsa',
+            ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: housekeeping, field: 'photo', value: null, baseRev: 1 }],
+        });
+        assert.equal(off.results[0]?.status, 'applied', 'and it can come off again');
+        assert.equal((await getItem(db, housekeeping))?.fields.photo?.value, null);
+
+        const refused = await applyBatch(db, {
+            deviceId: 'phone-housekeeping',
+            actor: 'Nomsa',
+            ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: housekeeping, field: 'priority', value: 'urgent', baseRev: 0 }],
+        });
         assert.equal(refused.results[0]?.status, 'rejected');
-        assert.match((refused.results[0] as { reason: string }).reason, /no photo field/);
+        assert.match((refused.results[0] as { reason: string }).reason, /no priority field/);
     });
 });
 

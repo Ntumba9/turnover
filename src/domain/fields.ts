@@ -42,9 +42,14 @@ export function canTransition(kind: ItemKind, from: string, to: string): boolean
     return (TRANSITIONS[kind][from] ?? []).includes(to);
 }
 
-/** Priority and a photo are maintenance ideas. Housekeeping tasks carry neither. */
+/**
+ * Priority is a maintenance idea. A picture is not: the housekeeper is the one
+ * standing in front of the stain, and the front desk is the one who has to see it.
+ */
 export function fieldsFor(kind: ItemKind): readonly FieldKey[] {
-    return kind === 'maintenance' ? ['status', 'assignee', 'priority', 'note', 'photo'] : ['status', 'assignee', 'note'];
+    return kind === 'maintenance'
+        ? ['status', 'assignee', 'priority', 'note', 'photo']
+        : ['status', 'assignee', 'note', 'photo'];
 }
 
 export type Validation = { ok: true } | { ok: false; reason: string };
