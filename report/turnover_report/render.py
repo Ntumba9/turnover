@@ -12,6 +12,20 @@ def clock(moment) -> str:
     return moment.strftime("%H:%M")
 
 
+def age(moment, now) -> str:
+    """How long a room has been in this state, in words a manager would use."""
+    seconds = (now - moment).total_seconds()
+    if seconds < 60:
+        return "just now"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours}h"
+    return f"{hours // 24}d"
+
+
 def headline(report: Report) -> str:
     """One line for the log, whatever the shift looked like."""
     waiting = len(report.conflicts) + len(report.overdue)
@@ -47,7 +61,13 @@ def render(report: Report) -> str:
                     f"Waiting since {clock(conflict.since)}."
                 )
         for room in report.overdue:
-            lines.append(f"- **{room.room}** is still dirty after checkout, assigned to {room.assignee}.")
+            waited = age(room.since, report.generated_at)
+            # "since 08:35 (just now)" says the same thing twice.
+            how_long = "" if waited == "just now" else f" ({waited})"
+            lines.append(
+                f"- **{room.room}** is still dirty after checkout, assigned to {room.assignee}. "
+                f"Dirty since {clock(room.since)}{how_long}."
+            )
         lines.append("")
 
     if report.changes:

@@ -198,7 +198,7 @@ php board/tests/run.php
 
 ## The end-of-shift report (Python)
 
-The phones show a housekeeper what to do next. Nobody can see the shift as a whole from a phone, so `report/` is a scheduled job that reads the same API at the end of a shift and writes the handoff a manager needs: what changed today and who changed it, which conflicts are still unresolved, which rooms are still dirty after checkout, and which rooms were removed.
+The phones show a housekeeper what to do next. Nobody can see the shift as a whole from a phone, so `report/` is a scheduled job that reads the same API at the end of a shift and writes the handoff a manager needs: what changed today and who changed it, which conflicts are still unresolved, which rooms are still dirty after checkout and how long they have been that way, and which rooms were removed.
 
 It is built to run on its own, not to be watched:
 
@@ -227,7 +227,7 @@ Both call `python3 -m turnover_report.cli --config /etc/turnover/report.json --q
 npm run report:test     # 15 tests, no dependencies beyond the standard library
 ```
 
-`report/tests/test_report.py` pins the rules: only today's changes, a conflict needs a person, a removal conflict reads as a removal, a dirty room is overdue only after checkout, a maintenance ticket is never overdue, a tombstone becomes one removal line and its old writes are dropped. `report/tests/test_cli.py` runs the job against a fake API: a shift with changes writes the file and exits `0`, an open conflict exits `1`, a quiet shift writes nothing, an unreachable API exits `2` with no file, sending is off by default, and sending switched on sends exactly one message.
+`report/tests/test_report.py` pins the rules: only today's changes, a conflict needs a person, a removal conflict reads as a removal, a dirty room is overdue only after checkout and carries the time it went dirty, a maintenance ticket is never overdue, a tombstone becomes one removal line and its old writes are dropped. `report/tests/test_cli.py` runs the job against a fake API: a shift with changes writes the file and exits `0`, an open conflict exits `1`, a quiet shift writes nothing, an unreachable API exits `2` with no file, sending is off by default, and sending switched on sends exactly one message. `report/tests/test_render.py` pins what the handoff says about an overdue room: the time it went dirty and how long ago that was, in minutes, hours or days, without saying the same thing twice.
 
 ## Where the code is
 

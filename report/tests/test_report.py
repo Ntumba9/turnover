@@ -90,6 +90,8 @@ class BuildReportTest(unittest.TestCase):
         late = self.build(items=[item("Room 4")], now=at(15))
         self.assertEqual([room.room for room in late.overdue], ["Room 4"])
         self.assertEqual(late.overdue[0].assignee, "nobody")
+        # When it went dirty, so the report can say how long it has been sitting.
+        self.assertEqual(late.overdue[0].since, at(6))
 
     def test_a_cleaned_room_is_not_overdue_and_neither_is_a_ticket(self):
         report = self.build(

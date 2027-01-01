@@ -148,12 +148,15 @@ def build_report(
                 continue
             if item.text("status") != "dirty":
                 continue
+            status = item.fields.get("status")
             overdue.append(
                 OverdueRoom(
                     room=item.room,
                     kind=item.kind,
                     status=item.text("status"),
                     assignee=item.text("assignee") or "nobody",
+                    # When it went dirty, so the report can say how long it has been sitting.
+                    since=status.updated_at if status else item.updated_at,
                 )
             )
     overdue.sort(key=lambda room: room.room)

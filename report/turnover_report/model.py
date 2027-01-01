@@ -82,6 +82,7 @@ class OverdueRoom:
     kind: str
     status: str
     assignee: str
+    since: datetime
 
 
 @dataclass(frozen=True)
