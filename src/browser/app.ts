@@ -831,8 +831,13 @@ class App {
             await this.photos.queue({ ...picture, itemId: id });
             this.draftPhotos.delete(item.id);
         }
+        // The next report starts clean rather than with the last one's urgency.
         this.drafts.delete(`problem:${item.id}`);
+        this.drafts.delete(`priority:${item.id}`);
         await this.storeDrafts();
+        // Whoever wrote it should hear that it landed. Whether the ticket has reached
+        // the server is a different question, and the card's own badge answers that.
+        this.notice = `${item.room} reported to maintenance.`;
         await this.log.append({
             at: new Date().toISOString(),
             kind: 'queued',
@@ -1367,7 +1372,10 @@ class App {
             ),
         );
 
-        if (this.device.role === 'front-desk' && item.kind === 'housekeeping') {
+        // Whoever finds the broken thing reports it. The housekeeper is usually the one
+        // standing in the room, and making her walk to the desk to say it is how a tap
+        // stays dripping until the afternoon.
+        if (item.kind === 'housekeeping') {
             const draft = this.drafts.get(`problem:${item.id}`) ?? '';
             const priority = this.drafts.get(`priority:${item.id}`) ?? 'normal';
             section.append(
