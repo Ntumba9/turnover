@@ -251,7 +251,24 @@ class App {
         }, 1000);
         // A phone left open across midnight was still showing yesterday's rooms.
         window.setInterval(() => this.followTheDay(), 60_000);
+        this.followAReset();
         this.keepTheAppOnThePhone();
+    }
+
+    /**
+     * The way-in page can put a visitor's rooms back, which deletes this phone's
+     * copy underneath it. A phone that is open has to start again rather than keep
+     * showing rooms that no longer exist on the server.
+     */
+    private followAReset(): void {
+        try {
+            const channel = new BroadcastChannel('turnover');
+            channel.addEventListener('message', (event: MessageEvent) => {
+                if ((event.data as { type?: string } | null)?.type === 'reset') location.reload();
+            });
+        } catch {
+            // A browser without channels still works; the person reloads by hand.
+        }
     }
 
     /**
@@ -1961,7 +1978,9 @@ class Launcher {
     private async reset(): Promise<void> {
         try {
             await this.api.resetDemo();
-            this.notice = 'Demo data reset. Reload both phones.';
+            await this.forgetThePhones();
+            this.tellThePhones();
+            this.notice = 'Demo data reset. The phones that are open start again by themselves.';
         } catch (error) {
             this.notice = `Could not reset: ${describe(error)}`;
         }
@@ -1976,19 +1995,37 @@ class Launcher {
     private async startAgain(): Promise<void> {
         try {
             await this.api.resetSession();
-            for (const device of Object.values(DEVICES)) {
-                await new Promise<void>((resolve) => {
-                    const request = indexedDB.deleteDatabase(`turnover-${device.id}`);
-                    request.onsuccess = () => resolve();
-                    request.onerror = () => resolve();
-                    request.onblocked = () => resolve();
-                });
-            }
-            this.notice = 'Your rooms are back to how they started. Reload the phones.';
+            await this.forgetThePhones();
+            this.tellThePhones();
+            this.notice = 'Your rooms are back to how they started. The phones that are open start again by themselves.';
         } catch (error) {
             this.notice = `Could not start again: ${describe(error)}`;
         }
         this.render();
+    }
+
+    /**
+     * The phones' copies, gone. The delete waits for the page holding the database to
+     * close, which is what the reload the phones do next is for.
+     */
+    private async forgetThePhones(): Promise<void> {
+        for (const device of Object.values(DEVICES)) {
+            await new Promise<void>((resolve) => {
+                const request = indexedDB.deleteDatabase(`turnover-${device.id}`);
+                request.onsuccess = () => resolve();
+                request.onerror = () => resolve();
+                request.onblocked = () => resolve();
+            });
+        }
+    }
+
+    /** Phones on this browser hear it and start again, rather than being reloaded by hand. */
+    private tellThePhones(): void {
+        try {
+            new BroadcastChannel('turnover').postMessage({ type: 'reset' });
+        } catch {
+            // No channels: the notice still says what to do.
+        }
     }
 
     private render(): void {
