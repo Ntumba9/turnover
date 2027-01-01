@@ -1,6 +1,6 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { addDays, todayIso } from '../domain/days.js';
-import { duplicateOf } from '../domain/rooms.js';
+import { duplicateOf, statusCounts } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
@@ -1082,6 +1082,14 @@ class App {
             { class: 'rooms' },
             el('h2', { class: 'section-title' }, heading, el('span', { class: 'count' }, String(items.length))),
         );
+        if (items.length > 0) {
+            // Twenty rooms sorted by number say nothing at a glance about how much
+            // work is left. The counts say it in one line, worst state first.
+            const counts = statusCounts(items)
+                .map((entry) => `${entry.count} ${(STATUS_LABEL[entry.state] ?? entry.state).toLowerCase()}`)
+                .join(', ');
+            if (counts !== '') section.append(el('p', { class: 'counts' }, counts));
+        }
         if (items.length === 0) {
             const said =
                 this.days().length === 0

@@ -181,6 +181,12 @@ body {
     color: var(--ink);
 }
 
+.counts {
+    margin: -2px 22px 10px;
+    font-size: 14px;
+    color: var(--second);
+}
+
 .section-title .count {
     font-size: 15px;
     font-weight: 400;

@@ -24,3 +24,33 @@ export function sameRoom(left: RoomIdentity, right: RoomIdentity): boolean {
 export function duplicateOf<T extends RoomIdentity>(items: T[], wanted: RoomIdentity): T | undefined {
     return items.find((item) => sameRoom(item, wanted));
 }
+
+/** The states a day's list is in, worst first, so the phone can say what is left. */
+const STATE_ORDER = ['dirty', 'cleaning', 'ready', 'inspected', 'open', 'in_progress', 'blocked', 'done'];
+
+export interface StatusCount {
+    state: string;
+    count: number;
+}
+
+/**
+ * How many rooms sit in each state. A list of twenty rooms says nothing at a
+ * glance about how much work is left; four numbers do. States nobody is in are
+ * left out rather than printed as zero, and a state the phone does not know is
+ * counted at the end rather than dropped.
+ */
+export function statusCounts(items: { fields: { status?: { value?: unknown } } }[]): StatusCount[] {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+        const state = String(item.fields.status?.value ?? '');
+        if (state === '') continue;
+        counts.set(state, (counts.get(state) ?? 0) + 1);
+    }
+    const rank = (state: string) => {
+        const at = STATE_ORDER.indexOf(state);
+        return at === -1 ? STATE_ORDER.length : at;
+    };
+    return [...counts.entries()]
+        .map(([state, count]) => ({ state, count }))
+        .sort((left, right) => rank(left.state) - rank(right.state) || left.state.localeCompare(right.state));
+}
