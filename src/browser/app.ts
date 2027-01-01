@@ -264,7 +264,10 @@ class App {
         try {
             const channel = new BroadcastChannel('turnover');
             channel.addEventListener('message', (event: MessageEvent) => {
-                if ((event.data as { type?: string } | null)?.type === 'reset') location.reload();
+                if ((event.data as { type?: string } | null)?.type !== 'reset') return;
+                // Clear this phone's own copy rather than trusting a delete from the
+                // other tab: this page holds the database open, so that delete waits.
+                void this.db.clearAll().then(() => location.reload());
             });
         } catch {
             // A browser without channels still works; the person reloads by hand.
