@@ -199,6 +199,7 @@ function board_group_rooms(array $items): array
             'assignee' => (string) ($fields['assignee']['value'] ?? ''),
             'note' => (string) ($fields['note']['value'] ?? ''),
             'photo' => (string) ($fields['photo']['value'] ?? ''),
+            'priority' => (string) ($fields['priority']['value'] ?? ''),
             'actor' => (string) ($fields['status']['actor'] ?? ''),
             'at' => (string) ($fields['status']['updatedAt'] ?? ''),
         ];
@@ -392,6 +393,11 @@ function board_page(
             }
             $html[] = '<li class="room">';
             $tag = $room['shared'] === true ? '<span class="kind">' . e(board_kind_label($room['kind'])) . '</span>' : '';
+            // An urgent ticket and a routine one looked identical on the board. Normal is
+            // the default, so saying nothing about it is the honest thing.
+            if ($room['priority'] !== '' && $room['priority'] !== 'normal') {
+                $tag .= '<span class="flag">' . e(ucfirst($room['priority'])) . '</span>';
+            }
             $html[] = '<span class="name"><a href="history.php?id=' . e($room['id']) . '">' . e($room['room']) . '</a>' . $tag . '</span>';
             $html[] = '<span class="who">' . e($room['assignee'] !== '' ? $room['assignee'] : 'nobody') . '</span>';
             // A ticket with a picture of the problem carries it here. The id is checked

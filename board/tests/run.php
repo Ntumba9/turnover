@@ -213,6 +213,19 @@ check('the board offers both days', contains($dayPage, 'index.php?day=') && cont
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 
+echo "\nhow urgent a ticket is\n";
+$urgent = room('u1', 'Room 9', 'open', '', 'No hot water on the top floor.');
+$urgent['kind'] = 'maintenance';
+$urgent['fields']['priority'] = ['value' => 'urgent', 'rev' => 1, 'actor' => 'Thabo', 'updatedAt' => '2026-12-24T08:00:00.000Z'];
+$routine = room('u2', 'Room 10', 'open', '', 'Loose towel rail.');
+$routine['kind'] = 'maintenance';
+$routine['fields']['priority'] = ['value' => 'normal', 'rev' => 1, 'actor' => 'Thabo', 'updatedAt' => '2026-12-24T08:00:00.000Z'];
+$urgencyPage = board_page(['items' => [$urgent, $routine], 'conflicts' => []], $config, $zone, null, null, '2026-12-24');
+check('an urgent ticket says so on the board', contains($urgencyPage, '<span class="flag">Urgent</span>'));
+check('a routine ticket says nothing, because normal is the default', !contains($urgencyPage, '<span class="flag">Normal</span>'));
+check('only the urgent row is flagged', substr_count($urgencyPage, 'class="flag"') === 1);
+check('a housekeeping room is never flagged for priority', !contains($holdingPage, 'class="flag"'));
+
 echo "\na ticket with a picture\n";
 $photoId = '3f1b8c4e-9a2d-4b71-8f6a-2c5d7e9b1a30';
 $pictured = room('p1', 'Room 7', 'open', '', 'Tap is leaking under the basin.');
