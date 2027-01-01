@@ -26,6 +26,18 @@ def age(moment, now) -> str:
     return f"{hours // 24}d"
 
 
+MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]
+
+
+def long_day(iso: str) -> str:
+    """A date as a manager says it: 31 December."""
+    year, month, day = (int(part) for part in iso.split("-"))
+    return f"{day} {MONTHS[month - 1]}"
+
+
 def headline(report: Report) -> str:
     """One line for the log, whatever the shift looked like."""
     waiting = len(report.conflicts) + len(report.overdue) + len(report.urgent)
@@ -78,6 +90,14 @@ def render(report: Report) -> str:
                 f"- {clock(change.at)} · {change.room} · {field_name(change.field).lower()}: "
                 f"\"{change.value}\" by {change.actor}"
             )
+        lines.append("")
+
+    if report.left_behind:
+        for day in sorted({room.day for room in report.left_behind}):
+            names = [room.room for room in report.left_behind if room.day == day]
+            joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+            verb = "was" if len(names) == 1 else "were"
+            lines.append(f"- {joined} {verb} not finished on {long_day(day)}, and still not finished.")
         lines.append("")
 
     if report.urgent:

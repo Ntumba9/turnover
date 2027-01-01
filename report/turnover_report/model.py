@@ -87,6 +87,8 @@ class OverdueRoom:
     status: str
     assignee: str
     since: datetime
+    #: For a room an earlier day left unfinished: which day it belongs to.
+    day: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,9 @@ class Report:
     conflicts: list[OpenConflict] = field(default_factory=list)
     overdue: list[OverdueRoom] = field(default_factory=list)
     urgent: list[UrgentTicket] = field(default_factory=list)
+    #: Rooms an earlier day left unfinished. Named once, with their day, rather
+    #: than reported as overdue every day afterwards.
+    left_behind: list[OverdueRoom] = field(default_factory=list)
 
     @property
     def needs_a_person(self) -> bool:
@@ -131,4 +136,4 @@ class Report:
     @property
     def is_quiet(self) -> bool:
         """Nothing happened and nothing is waiting."""
-        return not (self.changes or self.removals or self.conflicts or self.overdue or self.urgent)
+        return not (self.changes or self.removals or self.conflicts or self.overdue or self.urgent or self.left_behind)

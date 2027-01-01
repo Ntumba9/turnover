@@ -109,6 +109,30 @@ class BuildReportTest(unittest.TestCase):
         self.assertEqual([line.room for line in report.removals], ["Room 6"])
         self.assertEqual(report.changes, [])
 
+    def test_a_room_an_earlier_day_left_unfinished_is_named_once_with_its_day(self):
+        yesterday = Item(
+            id="id-Room 11",
+            kind="housekeeping",
+            room="Room 11",
+            service_date="2026-12-23",
+            updated_at=at(6),
+            fields={
+                "status": FieldState(value="dirty", rev=1, actor="Nomsa", updated_at=at(9)),
+                "assignee": FieldState(value="Nomsa", rev=1, actor="Nomsa", updated_at=at(9)),
+                "note": FieldState(value="", rev=1, actor="Nomsa", updated_at=at(9)),
+            },
+        )
+        today = item("Room 4", status="dirty")
+        report = self.build(items=[yesterday, today], changes=[])
+        self.assertEqual([room.room for room in report.overdue], ["Room 4"], "today's rooms are the shift's work")
+        self.assertEqual([room.room for room in report.left_behind], ["Room 11"])
+
+        from turnover_report.render import render
+
+        text = render(report)
+        self.assertIn("Room 11 was not finished on 23 December", text)
+        self.assertIn("Room 4", text)
+
     def test_an_urgent_ticket_still_open_is_named_at_handover(self):
         urgent = Item(
             id="id-Room 2",

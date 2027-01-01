@@ -153,6 +153,7 @@ def build_report(
         )
 
     overdue: list[OverdueRoom] = []
+    left_behind: list[OverdueRoom] = []
     if now.time() >= checkout:
         for item in live.values():
             if item.kind != "housekeeping":
@@ -160,6 +161,22 @@ def build_report(
             if item.service_date > day.isoformat():
                 continue
             if item.text("status") != "dirty":
+                continue
+            if item.service_date < day.isoformat():
+                # A room that was never finished on an earlier day is not this
+                # shift's work: it is named once, with the day it belongs to,
+                # instead of being reported as overdue every day after it.
+                state = item.fields.get("status")
+                left_behind.append(
+                    OverdueRoom(
+                        room=item.room,
+                        kind=item.kind,
+                        status=item.text("status"),
+                        assignee=item.text("assignee") or "nobody",
+                        since=state.updated_at if state else item.updated_at,
+                        day=item.service_date,
+                    )
+                )
                 continue
             status = item.fields.get("status")
             overdue.append(
@@ -173,6 +190,7 @@ def build_report(
                 )
             )
     overdue.sort(key=lambda room: room.room)
+    left_behind.sort(key=lambda room: room.room)
 
     # An urgent ticket is the one thing in this report that must not wait for the
     # morning: somebody wrote "urgent" on it and nobody has finished it.
@@ -204,5 +222,6 @@ def build_report(
         removals=removals,
         conflicts=sorted(open_conflicts, key=lambda conflict: conflict.since),
         overdue=overdue,
+        left_behind=left_behind,
         urgent=urgent,
     )
