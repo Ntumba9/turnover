@@ -166,3 +166,30 @@ test('a removal the server took comes back as a restore on the queue, once', asy
 
     await db.close();
 });
+
+test('a phone held by somebody else writes as them from then on', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    const outbox = new Outbox(new MemoryOutboxStore(), realClient(db), { deviceId: 'phone-a', actor: 'Nomsa' });
+
+    await outbox.create({
+        id: itemId,
+        kind: 'housekeeping',
+        room: 'Room 4',
+        serviceDate: '2026-12-21',
+        fields: { status: 'dirty' },
+    });
+    await outbox.flush();
+    assert.equal((await getItem(db, itemId))?.fields.status?.actor, 'Nomsa');
+
+    // Nomsa hands the phone over in the corridor.
+    outbox.setActor('Lerato');
+    await outbox.set(itemId, 'note', 'Handed over, carpet still wet.');
+    await outbox.flush();
+
+    const item = await getItem(db, itemId);
+    assert.equal(item?.fields.note?.actor, 'Lerato', 'the note is in the name of whoever is holding the phone');
+    assert.equal(item?.fields.status?.actor, 'Nomsa', 'and what Nomsa did stays hers');
+
+    await db.close();
+});

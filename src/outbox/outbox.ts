@@ -159,6 +159,15 @@ export class Outbox {
         return this.local;
     }
 
+    /**
+     * Who is holding this phone now. Small lodges share a phone: the person who
+     * writes next is the one whose name goes in the record, not the one whose name
+     * the phone was set up with.
+     */
+    setActor(actor: string): void {
+        this.who.actor = actor;
+    }
+
     async pending(): Promise<PendingOp[]> {
         return this.store.all();
     }

@@ -826,6 +826,28 @@ textarea.input {
     margin-top: 16px;
 }
 
+/* A shared phone says who is holding it, quietly, above the state of the queue. */
+.holder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 22px 0;
+    font-size: 14px;
+    color: var(--second);
+}
+
+.holder-name {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 2px 2px 1px;
+    cursor: pointer;
+}
+
 /* On a phone, the app is the screen. */
 
 @media (max-width: 470px) {

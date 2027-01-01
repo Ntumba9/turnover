@@ -121,7 +121,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 94 tests, 0 failures, about a minute
+npm test              # 95 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -149,7 +149,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 ## What is not handled
 
-- **Accounts and roles.** Who changed what is self-declared. The server takes the name the client sends. Real use needs a login and a role check.
+- **Accounts and roles.** Who changed what is self-declared. A phone can say who is holding it, but the server takes the name the client sends: there is no login, no password and no check that the person holding the phone is who the phone says. Real use needs that, and a role check on what each person may do.
 - **One picture per room.** A room or a ticket carries one, and putting a new one on replaces it. The replaced picture stays in the record and on the board's disk cache (which keeps the newest 200) for as long as the room does; nothing deletes the bytes of a picture nobody points at any more.
 - **Getting a room back later.** A room removed by mistake comes back from the Removed screen on the phone, with its notes and its history. The phone keeps that list across reloads: the newest thirty removals and nothing older than a week. Past that, and from the board, there is no way back to a room.
 - **Removing one field's history.** Field changes accumulate; nothing prunes them.
@@ -179,6 +179,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it, and how long the decision has been waiting ("Waiting since 08:16, 4h ago"). A removal reads as a removal, and says how long that has waited too.
 - **Reporting a problem**, from either phone. Whoever finds the broken thing writes it on the room in front of them, picks low, normal or urgent, adds a picture if it helps, and the phone writes a maintenance ticket on that room. The housekeeper is usually the one standing in the room, so making her walk to the desk to say it is how a tap stays dripping until the afternoon. She gets a line back saying it was reported, and the ticket's own badge says whether it has reached the server yet.
+- **A shared phone says who is holding it.** Small lodges hand one phone around, so the phone asks: the name at the top is the name in the record for whatever happens next, and it is remembered across a reload. Nomsa's morning stays hers when Lerato takes over after lunch.
 - **Only my rooms**, on a phone that belongs to somebody: the housekeeping phone is Nomsa's, so it offers All 7 and Mine 3 above the list. The counts follow the filter, and it opens on All every time, because a phone that quietly hides work is worse than one that shows too much.
 - **How much is left**, on the phone, in one line under the day's title: "3 dirty, 1 cleaning, 1 ready, 1 inspected, 1 open". Twenty rooms sorted by number say nothing at a glance about how much work is still there; four numbers do, worst state first.
 - **What the phone still owes, in one line.** The bar at the top counts changes and pictures together: "Offline. 1 change and 1 picture waiting." A photograph taken with no signal is not a field write, it has its own queue, and it used to be invisible in the one line that is supposed to tell the truth about what has not gone yet. The sync panel lists it too, as a row of its own, and a picture field reads as "picture: added" rather than as an id.

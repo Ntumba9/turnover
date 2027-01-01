@@ -194,6 +194,8 @@ class App {
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
     private removedStore!: IdbRemovedStore;
+    /** Who is holding this phone, which is not always the person it was set up for. */
+    private holder = '';
     private backgroundFlush: ServiceWorkerRegistration | null = null;
     private historyOnly: 'all' | 'decisions' = 'all';
     private day: string | null = null;
@@ -225,6 +227,9 @@ class App {
         this.outbox = new Outbox(new IdbOutboxStore(this.db), this.api, { deviceId: this.device.id, actor: this.device.actor }, this.local);
         this.removedStore = new IdbRemovedStore(this.db);
         await this.loadRemoved();
+        const held = await this.db.get<string>('meta', 'holder');
+        this.holder = typeof held === 'string' && held !== '' ? held : this.device.actor;
+        this.outbox.setActor(this.holder);
         this.photos = new PhotoQueue(new IdbPhotoStore(this.db), this.api, {
             deviceId: this.device.id,
             actor: this.device.actor,
@@ -415,6 +420,7 @@ class App {
             historyOnly: this.historyOnly,
             day: this.currentDay(),
             mineOnly: this.mineOnly,
+            holder: this.holder,
             addOpen: this.addOpen,
             newRoom: this.newRoom,
             newKind: this.newKind,
@@ -1190,6 +1196,7 @@ class App {
 
     private view(): HTMLElement {
         const wrap = el('div', { class: 'phone' }, this.topbar());
+        wrap.append(this.holderbar());
         wrap.append(this.syncbar());
         if (this.notice) wrap.append(el('p', { class: 'notice' }, this.notice));
         const main = el('main', { class: 'main' });
@@ -1230,6 +1237,34 @@ class App {
                 on ? 'Sync on' : 'Sync off',
             ),
         );
+    }
+
+    /** A shared phone: whoever is holding it says so, and the record follows. */
+    private holderbar(): HTMLElement {
+        const people = [this.device.actor, ...this.device.people.filter((person) => person !== this.device.actor)];
+        return el(
+            'div',
+            { class: 'holder' },
+            el('span', {}, 'Holding this phone'),
+            el(
+                'select',
+                {
+                    class: 'holder-name',
+                    'data-focus': 'holder',
+                    onchange: (event: Event) => void this.holdAs((event.target as HTMLSelectElement).value),
+                },
+                ...people.map((person) => el('option', { value: person, selected: person === this.holder }, person)),
+            ),
+        );
+    }
+
+    private async holdAs(person: string): Promise<void> {
+        if (person === this.holder) return;
+        this.holder = person;
+        await this.db.put('meta', person, 'holder');
+        this.outbox.setActor(person);
+        this.notice = `${person} is holding this phone. What happens next is in their name.`;
+        this.render();
     }
 
     private syncbar(): HTMLElement {
