@@ -184,6 +184,7 @@ class App {
     private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
     private removedOpen: string | null = null;
     private removedStore!: IdbRemovedStore;
+    private backgroundFlush: ServiceWorkerRegistration | null = null;
     private historyOnly: 'all' | 'decisions' = 'all';
     private day: string | null = null;
     private addOpen = false;
@@ -204,6 +205,9 @@ class App {
     async start(): Promise<void> {
         await joinVisitorSession(this.api);
         this.db = await DeviceDb.open(`turnover-${this.device.id}`);
+        // What the service worker needs to send this phone's queue with the app closed.
+        await this.db.put('meta', { id: this.device.id, actor: this.device.actor }, 'device');
+        await this.db.put('meta', this.api.visitorName() ?? '', 'visitor');
         this.local = new IdbLocalStore(this.db);
         await this.local.hydrate();
         await this.loadDrafts();
@@ -247,9 +251,19 @@ class App {
     private keepTheAppOnThePhone(): void {
         if (!('serviceWorker' in navigator)) return;
         if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
-        void navigator.serviceWorker.register('/sw.js').catch(() => {
-            // A phone that will not keep the app is still a working phone while it has signal.
-        });
+        void navigator.serviceWorker
+            .register('/sw.js', { type: 'module' })
+            .then((registration) => {
+                // Whatever is queued goes out when the browser next has a connection,
+                // whether or not this page is still open.
+                navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+                    if ((event.data as { type?: string } | null)?.type === 'turnover:flushed') void this.sync();
+                });
+                this.backgroundFlush = registration;
+            })
+            .catch(() => {
+                // A phone that will not keep the app is still a working phone while it has signal.
+            });
     }
 
     /**
@@ -293,6 +307,21 @@ class App {
     private async refresh(): Promise<void> {
         this.queued = await this.outbox.pending();
         this.entries = await this.log.list();
+        this.askForBackgroundFlush();
+    }
+
+    /**
+     * Tells the browser there is something to send. It wakes the service worker when
+     * a connection comes back, which is the difference between a note landing on the
+     * drive home and a note landing when somebody next opens the app.
+     */
+    private askForBackgroundFlush(): void {
+        if (this.queued.length === 0) return;
+        const registration = this.backgroundFlush as (ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }) | null;
+        if (!registration?.sync) return;
+        void registration.sync.register('turnover-flush').catch(() => {
+            // No background sync here; the phone still syncs while the app is open.
+        });
     }
 
     /**

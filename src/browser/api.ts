@@ -100,6 +100,11 @@ export class Api {
         return name;
     }
 
+    /** The name this browser's demo rooms are kept under, once it has one. */
+    visitorName(): string | null {
+        return this.visitor;
+    }
+
     private async call<T>(path: string, init?: RequestInit): Promise<T> {
         const headers = new Headers(init?.headers ?? {});
         if (this.visitor !== null) headers.set('x-demo-session', this.visitor);
