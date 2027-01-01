@@ -176,6 +176,21 @@ $holdingPage = board_page($holding, $config, $zone, null, null, '2026-12-24');
 check('the board says who is holding rooms', contains($holdingPage, 'Nomsa 2, Lerato 1, unassigned 1'));
 check('the person with the most rooms comes first', strpos($holdingPage, 'Nomsa 2') < strpos($holdingPage, 'Lerato 1'));
 check('unassigned comes last', strpos($holdingPage, 'Lerato 1') < strpos($holdingPage, 'unassigned 1'));
+$withTicket = [
+    'items' => [
+        room('t1', 'Room 1', 'dirty', 'Nomsa', ''),
+        room('t2', 'Room 2', 'dirty', 'Nomsa', ''),
+    ],
+    'conflicts' => [],
+];
+$ticket = room('t3', 'Room 2', 'open', '', 'Air conditioner rattles at night.');
+$ticket['kind'] = 'maintenance';
+$withTicket['items'][] = $ticket;
+$ticketPage = board_page($withTicket, $config, $zone, null, null, '2026-12-24');
+check('a ticket is counted apart from the rooms somebody is holding', contains($ticketPage, 'Nomsa 2, plus 1 ticket'));
+check('and the rooms it counts are only rooms', !contains($ticketPage, 'Nomsa 3'));
+$ticketsOnly = ['items' => [$ticket], 'conflicts' => []];
+check('a board of nothing but tickets says only that', contains(board_page($ticketsOnly, $config, $zone, null, null, '2026-12-24'), 'plus 1 ticket') && !contains(board_page($ticketsOnly, $config, $zone, null, null, '2026-12-24'), 'unassigned 1'));
 check('a board with no rooms says nothing about who has them', !contains(board_page(['items' => [], 'conflicts' => []], $config, $zone, null, null, '2026-12-24'), 'unassigned 0'));
 
 echo "\na room number on two lists\n";

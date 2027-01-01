@@ -521,15 +521,23 @@ function board_page(
 function board_holding(array $rooms): string
 {
     $counts = [];
+    $tickets = 0;
     foreach ($rooms as $room) {
         if (!is_array($room)) {
+            continue;
+        }
+        // A maintenance ticket is not a room somebody is holding, so it is counted
+        // apart: the unassigned line is the one a manager chases, and a dripping tap
+        // is not a room with nobody on it.
+        if ((string) ($room['kind'] ?? 'housekeeping') === 'maintenance') {
+            $tickets++;
             continue;
         }
         $who = trim((string) ($room['assignee'] ?? ''));
         $name = $who === '' ? 'unassigned' : $who;
         $counts[$name] = ($counts[$name] ?? 0) + 1;
     }
-    if ($counts === []) {
+    if ($counts === [] && $tickets === 0) {
         return '';
     }
     // The people with the most rooms first, and the unassigned last: that is the
@@ -547,6 +555,9 @@ function board_holding(array $rooms): string
     $parts = [];
     foreach ($counts as $name => $count) {
         $parts[] = $name . ' ' . $count;
+    }
+    if ($tickets > 0) {
+        $parts[] = 'plus ' . $tickets . ' ' . ($tickets === 1 ? 'ticket' : 'tickets');
     }
 
     return implode(', ', $parts);
