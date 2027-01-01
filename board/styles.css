@@ -102,6 +102,10 @@ body {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.print-only {
+    display: none;
+}
+
 .quiet.left {
     max-width: 90ch;
 }
@@ -388,4 +392,65 @@ body {
 /* The day the board is showing, between the day before it and the day after. */
 .days .day-now {
     color: var(--ink);
+}
+
+/* On paper the board is a list somebody carries to a meeting: black on white, no
+   links to tap, and a room row that does not split across two pages. */
+@media print {
+    @page {
+        margin: 14mm;
+    }
+
+    :root {
+        --paper: #ffffff;
+        --ink: #000000;
+        --second: #333333;
+        --line: #bbbbbb;
+    }
+
+    body {
+        background: #ffffff;
+    }
+
+    .board {
+        padding: 0;
+        max-width: none;
+    }
+
+    .stamp .back,
+    .days .back,
+    .left a,
+    .foot,
+    .history .back {
+        display: none;
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .banner {
+        border: 1px solid #000000;
+        background: #ffffff;
+    }
+
+    .room,
+    .timeline li {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .state {
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+
+    .print-only {
+        display: inline;
+    }
+
+    .screen-only {
+        display: none;
+    }
 }

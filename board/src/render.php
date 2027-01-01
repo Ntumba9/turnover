@@ -425,7 +425,10 @@ function board_page(
     $after = (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d');
     $html[] = '<p class="quiet days">';
     $html[] = '<a class="back" href="index.php?day=' . e($before) . '">&larr; ' . e(board_day_label($before)) . '</a>';
-    $html[] = ' &nbsp; <span class="day-now">' . e($dayLabel) . '</span> &nbsp; ';
+    // On screen "Today" is enough, because the screen knows. On paper the sheet has to
+    // carry its own date, or a printed board from last week looks like this morning's.
+    $html[] = ' &nbsp; <span class="day-now screen-only">' . e($dayLabel) . '</span>'
+        . '<span class="day-now print-only">' . e(board_day_label($day) . ' ' . (new DateTimeImmutable($day))->format('Y')) . '</span> &nbsp; ';
     $html[] = '<a class="back" href="index.php?day=' . e($after) . '">' . e(board_day_label($after)) . ' &rarr;</a>';
     if ($day !== $today) {
         $html[] = ' &nbsp; <a class="back" href="index.php?day=' . e($today) . '">Today</a>';

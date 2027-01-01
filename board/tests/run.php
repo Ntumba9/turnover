@@ -210,6 +210,8 @@ $nextDay = board_page($twoDays, $config, $zone, null, null, '2026-12-25');
 check('another day shows that day instead', contains($nextDay, 'Room 8') && substr_count($nextDay, '<li class="room">') === 1);
 check('a room from another day does not count towards the summary', contains($nextDay, '1 room.'));
 check('the board offers both days', contains($dayPage, 'index.php?day=') && contains($dayPage, 'Tomorrow'));
+check('a printed board carries its own date', contains($dayPage, 'print-only">24 December 2026'));
+check('and the screen keeps the short label', contains($dayPage, 'screen-only">24 December'));
 check('the board links to the shift and to the day', contains($dayPage, 'shift.php') && contains($dayPage, 'shift.php?day=2026-12-24'));
 check('the board steps a day either way', contains($dayPage, 'index.php?day=2026-12-23') && contains($dayPage, 'index.php?day=2026-12-25'));
 

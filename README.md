@@ -173,6 +173,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 - **A summary line** the person walking past can read: "6 rooms. 3 dirty. 1 being cleaned. 1 needs a decision."
 - **Who is holding what**, under it: "Nomsa 3, Lerato 2, unassigned 2". That is the handover question, and it was the one thing the board could not answer while it only counted states.
 - **It refreshes itself** every 60 seconds with a meta refresh, so a screen left on shows the current board with no JavaScript and no tab left open.
+- **It prints as a list**, not as a web page: the links and the footer go, the colours go, a room row is never split across two pages, and the sheet carries its own date instead of saying Today. Somebody printing the morning list gets the list.
 
 ### When the API is down
 
@@ -186,7 +187,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-98 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+100 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted, a printed sheet carrying its own date and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 
