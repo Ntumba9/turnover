@@ -78,11 +78,30 @@ export const DEMO_ITEMS: DemoItem[] = [
     },
 ];
 
+/**
+ * The day the property is on, in the lodge's own timezone.
+ *
+ * The rooms are seeded onto this day, and the deployed function runs in UTC. At
+ * one in the morning in Johannesburg UTC is still yesterday, so a demo seeded
+ * from the server's clock puts the rooms on a day the phone does not call today:
+ * the housekeeper opens the app and finds her rooms under yesterday and an empty
+ * list under Today.
+ */
+const LODGE_TIMEZONE = process.env.TURNOVER_TZ ?? 'Africa/Johannesburg';
+
+export function dayIn(now: Date, timeZone: string): string {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(now);
+    const part = (type: string): string => parts.find((entry) => entry.type === type)?.value ?? '';
+    return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 export function today(): string {
-    const now = new Date();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${now.getFullYear()}-${month}-${day}`;
+    return dayIn(new Date(), LODGE_TIMEZONE);
 }
 
 function createOp(item: DemoItem, serviceDate: string): Op {

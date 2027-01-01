@@ -1,3 +1,4 @@
+import { dayIn } from '../src/demo/seed.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addDays, isIsoDay, shouldFollowToday, todayIso } from '../src/domain/days.js';
@@ -36,4 +37,12 @@ test('a phone showing the day somebody picked stays on it', () => {
 
 test('nothing moves while the date is the same', () => {
     assert.equal(shouldFollowToday(null, '2027-01-01', '2027-01-01'), false);
+});
+
+test('the demo seeds the lodge day, not the server day', () => {
+    // One in the morning in Johannesburg is still the evening before in UTC.
+    const justAfterMidnight = new Date('2027-01-01T22:20:00.000Z');
+    assert.equal(dayIn(justAfterMidnight, 'Africa/Johannesburg'), '2027-01-02');
+    assert.equal(dayIn(justAfterMidnight, 'UTC'), '2027-01-01');
+    assert.equal(dayIn(new Date('2027-01-02T09:00:00.000Z'), 'Africa/Johannesburg'), '2027-01-02');
 });
