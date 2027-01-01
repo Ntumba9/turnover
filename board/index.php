@@ -23,7 +23,13 @@ $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', $asked) === 1 ? $asked : $now->format
 $cacheFile = __DIR__ . '/cache/board.json';
 
 try {
-    $state = board_fetch((string) $config['api'], (float) $config['timeout']);
+    // The day on screen, plus the day before it for what was left unfinished, and the
+    // day after so stepping forward once does not wait on another read.
+    $window = [
+        (new DateTimeImmutable($day))->sub(new DateInterval('P1D'))->format('Y-m-d'),
+        (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d'),
+    ];
+    $state = board_fetch((string) $config['api'], (float) $config['timeout'], $window[0], $window[1]);
     $state['fetched_at'] = $now->format(DATE_ATOM);
     board_cache_write($cacheFile, $state);
     http_response_code(200);

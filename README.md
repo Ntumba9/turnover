@@ -110,7 +110,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 78 tests, 0 failures, about a minute
+npm test              # 79 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -118,7 +118,7 @@ npm run typecheck     # server and browser projects, no errors
 | --- | --- |
 | `test/sync.test.ts` | Field versions: different fields both land, the same field produces one change and one conflict, replays apply once, illegal status changes are refused, resolutions work and are refused when the field moved |
 | `test/outbox.test.ts` | Two edits to one field collapse into one operation keeping the original base version, a dropped connection keeps the queue, the retry applies exactly once |
-| `test/http.test.ts` | The same cases through the real server and routes |
+| `test/http.test.ts` | The same cases through the real server and routes, and the room list answering for a window of days, with a window that is not a day or that runs backwards refused |
 | `test/two-devices.test.ts` | The demo end to end: two local copies, both offline, the same field, one lands, the other becomes a conflict with both values, the winner and its time, then `mine` and `theirs` both converge |
 | `test/edge-cases.test.ts` | A phone back after a long time with three edits and two fields moved under it, two open conflicts on one item resolved one at a time, a held status change that the rules forbid, a decision against a field that moved again, a second stale write refreshing one conflict instead of piling up, a duplicate create refused, a field the kind does not carry refused, a conflict whose winning value is empty resolved either way, a phone with a wrong clock changing nothing about the order |
 | `test/pagination.test.ts` | Paging through changes delivers every change once, in order, and the cursor continues where the last page stopped |
@@ -149,7 +149,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 ## The back office board (PHP)
 
-The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else.
+The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else. It asks the API for three days of rooms, the day on screen and the days either side, rather than for every room the lodge has ever had, because it refreshes every minute and a year of rooms would arrive every minute with it.
 
 ![The back office board: the decision waiting at the top with both notes, then who is holding what, then every room grouped by state, dirty first](screenshots/board.png)
 
@@ -195,7 +195,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 php board/tests/run.php
 ```
 
-108 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last and tickets counted apart, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted, a printed sheet carrying its own date, and the photo cache keeping the newest pictures and dropping the oldest, a decision that has been waiting saying how long and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
+111 checks, no framework: the counts, the group order, the conflict sentence for a field and for a removal, that a room name or note from the API cannot inject markup, the history page for a room including its removal and its Show earlier link, the board showing one day and not another, stepping a day either way, a whole day of the record with its own stepper, who is holding rooms with the unassigned last and tickets counted apart, a room number on two lists labelled on both rows and an ordinary board labelled on none, how long a room has been waiting in minutes, hours and days, an urgent ticket flagged and a normal one left plain, a ticket's picture shown as a link to the picture and the same picture in the room's record, the rooms the day before did not finish named and counted, a printed sheet carrying its own date, and the photo cache keeping the newest pictures and dropping the oldest, and the URL the board asks the API for, a decision that has been waiting saying how long and a photo id that is not a uuid refused before it reaches the page, the shift page with its counts, room links and window links, and an empty shift saying when the property was last touched, the stale page and the no-cache page, the cache round trip, and the API client against the deployed API plus a dead port.
 
 ### What it cannot do
 

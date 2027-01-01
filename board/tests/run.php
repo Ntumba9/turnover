@@ -340,6 +340,11 @@ check('a row says how long the room has been in that state', preg_match('/class=
 check('and keeps who moved it and the exact time one hover away', contains($aged, 'title="Nomsa, 24 December at 09:15"'));
 check('the age column does not repeat the assignee beside it', !contains($aged, '>Nomsa, '));
 
+echo "\nthe room list the board asks for\n";
+check('the board asks for a window of days', board_items_url('http://x', '2026-12-23', '2026-12-25') === 'http://x/items?from=2026-12-23&to=2026-12-25');
+check('and asks for everything when it has no window', board_items_url('http://x/') === 'http://x/items');
+check('a trailing slash does not double up', board_items_url('http://x/', '2026-12-23', '2026-12-25') === 'http://x/items?from=2026-12-23&to=2026-12-25');
+
 echo "\nwhen the server is down\n";
 $stale = board_page($state, $config, $zone, '2026-12-24T08:15:00+02:00', 'connection refused', '2026-12-24');
 check('says the server is not answering', contains($stale, 'The server is not answering'));

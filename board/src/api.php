@@ -45,14 +45,33 @@ function board_get(string $url, float $timeout): array
 }
 
 /**
+ * The room list, for a window of days. A board that asks for every room the lodge
+ * has ever had asks the database for all of them every minute; it shows three days
+ * at most, so it asks for three.
+ */
+function board_items_url(string $base, ?string $from = null, ?string $to = null): string
+{
+    $url = rtrim($base, '/') . '/items';
+    $query = [];
+    if ($from !== null && $from !== '') {
+        $query[] = 'from=' . rawurlencode($from);
+    }
+    if ($to !== null && $to !== '') {
+        $query[] = 'to=' . rawurlencode($to);
+    }
+
+    return $query === [] ? $url : $url . '?' . implode('&', $query);
+}
+
+/**
  * The two reads the board needs. Both have to answer, or the board is stale:
  * a room list without its conflicts would hide the thing the front desk is
  * meant to see.
  */
-function board_fetch(string $base, float $timeout = 5.0): array
+function board_fetch(string $base, float $timeout = 5.0, ?string $from = null, ?string $to = null): array
 {
+    $items = board_get(board_items_url($base, $from, $to), $timeout);
     $base = rtrim($base, '/');
-    $items = board_get($base . '/items', $timeout);
     $conflicts = board_get($base . '/conflicts', $timeout);
     if (!isset($items['items']) || !is_array($items['items'])) {
         throw new BoardUnreachable('/items did not return a list');

@@ -1,6 +1,7 @@
 import { isUuid } from '../domain/fields.js';
 import type { Db } from '../db/types.js';
 import { resetSession, seedSession } from '../demo/seed.js';
+import { isIsoDay } from '../domain/days.js';
 import { applyBatch } from '../sync/apply.js';
 import { getItem, listConflicts, listItems, pullChanges, resolveConflict } from '../sync/read.js';
 import type { SyncRequest } from '../sync/protocol.js';
@@ -106,7 +107,15 @@ export async function handleRequest(
     }
 
     if (method === 'GET' && path === '/items') {
-        return { status: 200, body: { items: await listItems(db, session) } };
+        const from = query.get('from');
+        const to = query.get('to');
+        if (from !== null && !isIsoDay(from)) throw new HttpError(400, 'from must be a day, like 2026-12-30');
+        if (to !== null && !isIsoDay(to)) throw new HttpError(400, 'to must be a day, like 2026-12-31');
+        if (from !== null && to !== null && from > to) throw new HttpError(400, 'from must not be after to');
+        return {
+            status: 200,
+            body: { items: await listItems(db, session, { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) }) },
+        };
     }
 
     const history = /^\/items\/([0-9a-f-]{36})\/history$/.exec(path);

@@ -59,3 +59,57 @@ test('the sync endpoint applies a create and reports a conflict over HTTP', asyn
     await server.close();
     await db.close();
 });
+
+test('the room list can be asked for a window of days', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const create = (room: string, serviceDate: string) =>
+        fetch(`${server.url}/sync`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                deviceId: 'phone-front-desk',
+                actor: 'Front desk',
+                ops: [
+                    {
+                        type: 'create',
+                        opId: crypto.randomUUID(),
+                        itemId: crypto.randomUUID(),
+                        kind: 'housekeeping',
+                        room,
+                        serviceDate,
+                        fields: { status: 'dirty' },
+                    },
+                ],
+            }),
+        });
+    for (const [room, day] of [
+        ['Room 1', '2026-12-29'],
+        ['Room 2', '2026-12-30'],
+        ['Room 3', '2026-12-31'],
+    ] as const) {
+        assert.equal((await create(room, day)).status, 200);
+    }
+
+    const rooms = async (query: string) => {
+        const response = await fetch(`${server.url}/items${query}`);
+        assert.equal(response.status, 200);
+        const body = (await response.json()) as { items: { room: string }[] };
+        return body.items.map((item) => item.room).sort();
+    };
+
+    assert.deepEqual(await rooms(''), ['Room 1', 'Room 2', 'Room 3'], 'no window is every room');
+    assert.deepEqual(await rooms('?from=2026-12-30'), ['Room 2', 'Room 3']);
+    assert.deepEqual(await rooms('?to=2026-12-30'), ['Room 1', 'Room 2']);
+    assert.deepEqual(await rooms('?from=2026-12-30&to=2026-12-30'), ['Room 2']);
+
+    const bad = await fetch(`${server.url}/items?from=yesterday`);
+    assert.equal(bad.status, 400);
+    const backwards = await fetch(`${server.url}/items?from=2026-12-31&to=2026-12-30`);
+    assert.equal(backwards.status, 400);
+});

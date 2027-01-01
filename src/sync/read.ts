@@ -103,11 +103,27 @@ const ITEM_SELECT = `
     FROM work_item i
     LEFT JOIN work_item_field f ON f.item_id = i.id`;
 
-export async function listItems(db: Db, session = 'shared'): Promise<ItemView[]> {
-    const rows = await db.query<ItemRow>(
-        `${ITEM_SELECT} WHERE i.deleted_at IS NULL AND i.session_id = $1 ORDER BY i.service_date, i.room, i.kind`,
-        [session],
-    );
+/**
+ * The rooms, or the rooms between two days. A board that asks for a year of rooms
+ * every minute is asking the database for a year of rooms every minute; the board
+ * asks for the window it can show instead.
+ */
+export async function listItems(
+    db: Db,
+    session = 'shared',
+    window: { from?: string; to?: string } = {},
+): Promise<ItemView[]> {
+    const values: unknown[] = [session];
+    let where = 'i.deleted_at IS NULL AND i.session_id = $1';
+    if (window.from !== undefined) {
+        values.push(window.from);
+        where += ` AND i.service_date >= $${values.length}`;
+    }
+    if (window.to !== undefined) {
+        values.push(window.to);
+        where += ` AND i.service_date <= $${values.length}`;
+    }
+    const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE ${where} ORDER BY i.service_date, i.room, i.kind`, values);
     return assemble(rows.rows);
 }
 
