@@ -264,6 +264,18 @@ body {
     color: var(--second);
 }
 
+.badge.urgency {
+    background: #f6e7df;
+    color: #8a3b18;
+    font-weight: 600;
+}
+
+.badge.urgency.low {
+    background: var(--surface);
+    color: var(--second);
+    font-weight: 500;
+}
+
 .badge.conflict {
     color: var(--amber);
 }

@@ -8,6 +8,7 @@ import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore, IdbRemo
 import { nextRetry, retryLine } from '../outbox/backoff.js';
 import { PhotoQueue, type PendingPhoto } from '../outbox/photos.js';
 import { pruneRemoved, type RemovedRoom } from '../domain/removed.js';
+import { urgencyBadge } from '../domain/fields.js';
 import { waitingLine } from '../domain/waiting.js';
 import { shrinkPhoto } from './photos.js';
 
@@ -954,6 +955,10 @@ class App {
         await this.storeDrafts();
     }
 
+    private async setPriority(item: LocalItem, value: string): Promise<void> {
+        await this.write(item.id, 'priority', value);
+    }
+
     private async setAssignee(item: LocalItem, value: string): Promise<void> {
         await this.write(item.id, 'assignee', value === '' ? null : value);
     }
@@ -1531,6 +1536,7 @@ class App {
         const assignee = item.fields.assignee?.value ? String(item.fields.assignee.value) : 'Unassigned';
         const waiting = Object.values(item.fields).some((field) => field?.pending);
         const conflicted = this.conflicts.some((conflict) => conflict.itemId === item.id);
+        const urgency = urgencyBadge(item.kind, item.fields.priority?.value);
         const action = this.mayMoveStatus(item) ? ACTIONS[status]?.[0] : undefined;
         const next = action && canTransition(item.kind, status, action.to) ? action : undefined;
 
@@ -1551,6 +1557,7 @@ class App {
             el(
                 'div',
                 { class: 'badges' },
+                urgency ? el('span', { class: `badge urgency ${urgency === 'Low' ? 'low' : ''}` }, urgency) : null,
                 conflicted ? el('span', { class: 'badge conflict' }, 'Needs a decision') : null,
                 waiting ? el('span', { class: 'badge waiting' }, 'Waiting to sync') : null,
             ),
@@ -1613,6 +1620,24 @@ class App {
                 );
             }
             section.append(el('h3', { class: 'label' }, 'Status'), row);
+        }
+
+        if (item.kind === 'maintenance') {
+            const priority = String(item.fields.priority?.value ?? 'normal');
+            section.append(
+                el('h3', { class: 'label' }, 'Urgency'),
+                el(
+                    'select',
+                    {
+                        class: 'input',
+                        'data-focus': `priority-${item.id}`,
+                        onchange: (event: Event) => void this.setPriority(item, (event.target as HTMLSelectElement).value),
+                    },
+                    ...(['low', 'normal', 'urgent'] as const).map((level) =>
+                        el('option', { value: level, selected: priority === level }, level === 'normal' ? 'Normal' : level === 'urgent' ? 'Urgent' : 'Low'),
+                    ),
+                ),
+            );
         }
 
         section.append(

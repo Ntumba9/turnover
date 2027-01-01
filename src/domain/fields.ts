@@ -83,6 +83,19 @@ export function validateField(kind: ItemKind, field: FieldKey, value: unknown): 
     }
 }
 
+/**
+ * What a ticket's urgency is worth showing on a list. A housekeeper who writes
+ * "the ceiling is coming down" should not look the same as one who writes "the
+ * tap drips", and the front desk should be able to see the difference without
+ * opening every ticket.
+ */
+export function urgencyBadge(kind: ItemKind, priority: unknown): 'Urgent' | 'Low' | null {
+    if (kind !== 'maintenance') return null;
+    if (priority === 'urgent') return 'Urgent';
+    if (priority === 'low') return 'Low';
+    return null;
+}
+
 export function isIsoDate(value: unknown): value is string {
     return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }

@@ -121,7 +121,7 @@ The sync panel, below the rooms, is the receipt: every operation that left the p
 ## What is tested
 
 ```bash
-npm test              # 96 tests, 0 failures, about a minute
+npm test              # 97 tests, 0 failures, about a minute
 npm run typecheck     # server and browser projects, no errors
 ```
 
@@ -178,6 +178,7 @@ Which rooms it reads: the board shows the shared set, the rooms the seed put the
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it, and how long the decision has been waiting ("Waiting since 08:16, 4h ago"). A removal reads as a removal, and says how long that has waited too.
+- **A ticket's urgency, on the list and on the ticket.** An urgent ticket carries a badge on its row, so the front desk can see it without opening every one, and the urgency can be changed on the ticket itself rather than only chosen when it was written. A low one is marked quietly; a normal one is not marked at all.
 - **Reporting a problem**, from either phone. Whoever finds the broken thing writes it on the room in front of them, picks low, normal or urgent, adds a picture if it helps, and the phone writes a maintenance ticket on that room. The housekeeper is usually the one standing in the room, so making her walk to the desk to say it is how a tap stays dripping until the afternoon. She gets a line back saying it was reported, and the ticket's own badge says whether it has reached the server yet.
 - **A shared phone says who is holding it.** Small lodges hand one phone around, so the phone asks: the name at the top is the name in the record for whatever happens next, and it is remembered across a reload. Nomsa's morning stays hers when Lerato takes over after lunch.
 - **Only my rooms**, on a phone that belongs to somebody: the housekeeping phone is Nomsa's, so it offers All 7 and Mine 3 above the list. The counts follow the filter, and it opens on All every time, because a phone that quietly hides work is worse than one that shows too much.

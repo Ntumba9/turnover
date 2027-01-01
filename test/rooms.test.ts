@@ -1,3 +1,4 @@
+import { urgencyBadge } from '../src/domain/fields.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { duplicateOf, onlyMine, sameRoom, statusCounts } from '../src/domain/rooms.js';
@@ -61,4 +62,12 @@ test('names are matched the way people type them, not byte for byte', () => {
 
 test('a phone with no owner claims nothing rather than everything', () => {
     assert.deepEqual(onlyMine([assigned('Room 1', 'Nomsa')], '  '), []);
+});
+
+test('only a maintenance ticket shows its urgency, and only when it is not normal', () => {
+    assert.equal(urgencyBadge('maintenance', 'urgent'), 'Urgent');
+    assert.equal(urgencyBadge('maintenance', 'low'), 'Low');
+    assert.equal(urgencyBadge('maintenance', 'normal'), null);
+    assert.equal(urgencyBadge('maintenance', undefined), null);
+    assert.equal(urgencyBadge('housekeeping', 'urgent'), null, 'a room has no urgency to show');
 });
