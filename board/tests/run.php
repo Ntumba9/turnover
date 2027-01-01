@@ -294,6 +294,24 @@ check('a room with no picture shows no picture', !contains($holdingPage, 'photo.
 check('a photo id is read only as a uuid', board_photo_id($photoId) === $photoId && board_photo_id('../../etc/passwd') === null && board_photo_id('') === null);
 check('a photo id in capitals is the same photo', board_photo_id(strtoupper($photoId)) === $photoId);
 
+echo "\nthe photo cache\n";
+$cacheDir = sys_get_temp_dir() . '/board-photos-' . bin2hex(random_bytes(4));
+mkdir($cacheDir, 0775, true);
+for ($n = 1; $n <= 5; $n++) {
+    $path = $cacheDir . '/photo-' . $n;
+    file_put_contents($path, 'bytes');
+    file_put_contents($path . '.type', 'image/jpeg');
+    touch($path, 1000000 + $n);
+}
+check('the photo cache keeps what it is told to keep', board_photo_cache_trim($cacheDir, 3) === 2);
+$left = array_values(array_diff(scandir($cacheDir), ['.', '..']));
+sort($left);
+check('and it keeps the newest pictures', $left === ['photo-3', 'photo-3.type', 'photo-4', 'photo-4.type', 'photo-5', 'photo-5.type']);
+check('a cache under the limit is left alone', board_photo_cache_trim($cacheDir, 10) === 0);
+check('a directory that is not there is not an error', board_photo_cache_trim($cacheDir . '/missing', 3) === 0);
+array_map('unlink', glob($cacheDir . '/*') ?: []);
+rmdir($cacheDir);
+
 echo "\nhow long a room has been waiting\n";
 $now = new DateTimeImmutable('2026-12-24T20:00:00+02:00');
 check('a change from a moment ago reads as just now', board_age('2026-12-24T19:59:40+02:00', $zone, $now) === 'just now');

@@ -53,6 +53,7 @@ if ($bytes !== '') {
     $temporary = $bytes . '.' . bin2hex(random_bytes(4));
     if (@file_put_contents($temporary, $photo['bytes']) !== false && @rename($temporary, $bytes)) {
         @file_put_contents($type, $photo['mime']);
+        board_photo_cache_trim($directory);
     } else {
         @unlink($temporary);
     }

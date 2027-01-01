@@ -124,6 +124,43 @@ function board_photo_cache_dir(string $root): string
     return $directory;
 }
 
+/**
+ * Keeps the photo cache from filling the disk a board is sitting on. A lodge takes
+ * a picture a day at most, but the directory is on whatever box runs the board, and
+ * nothing else was ever going to empty it.
+ */
+function board_photo_cache_trim(string $directory, int $keep = 200): int
+{
+    if ($directory === '' || !is_dir($directory) || $keep < 0) {
+        return 0;
+    }
+    $files = [];
+    foreach (scandir($directory) ?: [] as $name) {
+        if ($name === '.' || $name === '..' || str_ends_with($name, '.type')) {
+            continue;
+        }
+        $path = $directory . '/' . $name;
+        if (!is_file($path)) {
+            continue;
+        }
+        $files[] = ['path' => $path, 'at' => (int) filemtime($path)];
+    }
+    if (count($files) <= $keep) {
+        return 0;
+    }
+    // Oldest first, so what goes is what nobody has looked at for longest.
+    usort($files, static fn (array $left, array $right): int => $left['at'] <=> $right['at']);
+    $removed = 0;
+    foreach (array_slice($files, 0, count($files) - $keep) as $file) {
+        if (@unlink($file['path'])) {
+            @unlink($file['path'] . '.type');
+            $removed++;
+        }
+    }
+
+    return $removed;
+}
+
 /** The last good board, so a screen on a wall is not blank while the server is down. */
 function board_cache_write(string $file, array $state): void
 {
