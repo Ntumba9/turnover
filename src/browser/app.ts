@@ -381,7 +381,27 @@ class App {
         this.queued = await this.outbox.pending();
         this.picturesWaiting = await this.photos.pending();
         this.entries = await this.log.list();
+        await this.surfaceRefusals();
         this.askForBackgroundFlush();
+    }
+
+    /**
+     * A write the service worker sent while the app was closed is refused without the
+     * app being there to hear it: the worker writes what the server said into the same
+     * log the panel shows, and this reads it back. Said once, because a refusal that
+     * keeps reappearing is a phone that looks broken.
+     */
+    private async surfaceRefusals(): Promise<void> {
+        const refused = this.entries.filter((entry) => entry.kind === 'rejected');
+        const newest = refused[refused.length - 1];
+        if (newest === undefined) return;
+        const seen = await this.db.get<string>('meta', 'refusalSeen');
+        if (typeof seen === 'string' && seen >= newest.at) return;
+        await this.db.put('meta', newest.at, 'refusalSeen');
+        // The app's own path already said this and reloaded the room.
+        if (this.notice !== null && this.notice.includes(describeRefusal(newest.detail ?? ''))) return;
+        this.notice = `${newest.room === '' ? 'That change' : newest.room}: ${describeRefusal(newest.detail ?? '')}. This phone now shows what the record has.`;
+        await this.fetchItems();
     }
 
     /**

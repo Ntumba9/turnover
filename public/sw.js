@@ -17,7 +17,7 @@
 
 import { Outbox } from '/js/outbox/outbox.js';
 import { PhotoQueue } from '/js/outbox/photos.js';
-import { DeviceDb, IdbLocalStore, IdbOutboxStore, IdbPhotoStore } from '/js/browser/idb.js';
+import { DeviceDb, IdbLocalStore, IdbLog, IdbOutboxStore, IdbPhotoStore } from '/js/browser/idb.js';
 
 const CACHE = 'turnover-shell-1';
 const SHELL = ['/', '/app.css', '/js/browser/app.js'];
@@ -106,6 +106,26 @@ async function flushOne(name) {
         const report = await outbox.flush(cursor);
         await db.put('meta', report.cursor, 'cursor');
         sent = pending.length;
+        // The server saying no is the one answer this file used to drop on the floor.
+        // The app reads the same log when it next opens, so a refusal that happened
+        // with nobody looking is still said out loud, with the reason.
+        if (report.rejected.length > 0) {
+            const log = new IdbLog(db);
+            const byOp = new Map(pending.map((op) => [op.opId, op]));
+            for (const refused of report.rejected) {
+                const op = byOp.get(refused.opId);
+                const held = op && 'itemId' in op ? local.get(op.itemId) : undefined;
+                await log.append({
+                    at: new Date().toISOString(),
+                    kind: 'rejected',
+                    room: held?.room ?? 'A room',
+                    field: op?.type === 'set' ? op.field : 'record',
+                    value: '',
+                    opId: refused.opId,
+                    detail: refused.reason,
+                });
+            }
+        }
     }
 
     const photos = new PhotoQueue(new IdbPhotoStore(db), { upload: (payload) => post('/photos', payload, visitor) }, {
