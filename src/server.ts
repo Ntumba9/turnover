@@ -6,6 +6,7 @@ import { migrate } from './db/migrate.js';
 import type { Db } from './db/types.js';
 import { resetDemo, seedDemo } from './demo/seed.js';
 import { handleRequest, HttpError, isMissingRoute } from './http/router.js';
+import { sweepOrphanPhotos } from './sync/photos.js';
 import { readStatic } from './web/static.js';
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -142,6 +143,9 @@ export async function startServer(db: Db, listenPort: number): Promise<{ url: st
 if (import.meta.url === `file://${process.argv[1]}`) {
     const db = await openDatabase();
     await migrate(db);
+    // A picture nothing points at is a leak, and a laptop that has been running for
+    // weeks is where it shows. Cheap enough to do on every start.
+    await sweepOrphanPhotos(db);
     if (demoEnabled() && seedingEnabled()) {
         const seeded = await seedDemo(db);
         if (seeded) console.log(`seeded ${seeded} demo items`);

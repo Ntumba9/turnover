@@ -4,6 +4,7 @@ import { migrate } from '../db/migrate.js';
 import type { Db } from '../db/types.js';
 import { seedDemo } from '../demo/seed.js';
 import { createFetchHandler } from './handler.js';
+import { sweepOrphanPhotos } from '../sync/photos.js';
 
 /**
  * A fresh database is migrated, and given the fictional rooms unless this is a
@@ -13,6 +14,7 @@ import { createFetchHandler } from './handler.js';
 export async function prepareDatabase(db: Db): Promise<Db> {
     await migrate(db);
     if (seedingEnabled()) await seedDemo(db);
+    await sweepOrphanPhotos(db);
     return db;
 }
 

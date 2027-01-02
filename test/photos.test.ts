@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { sweepOrphanPhotos } from '../src/sync/photos.js';
 import test from 'node:test';
 import { startServer } from '../src/server.js';
 import { applyBatch } from '../src/sync/apply.js';
 import { getItem } from '../src/sync/read.js';
 import { PhotoQueue, type PendingPhoto, type PhotoStore } from '../src/outbox/photos.js';
-import { freshDb } from './helpers.js';
+import { createItem, freshDb } from './helpers.js';
 
 const JPEG = Buffer.from(
     '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJQA/9k=',
@@ -257,4 +258,57 @@ test('a picture the server refuses comes off the queue instead of being retried 
     const sent = await queue.drain();
     assert.deepEqual(sent.uploaded, ['p2']);
     assert.equal((await queue.pending()).length, 0);
+});
+
+test('a picture nothing points at is swept, and one the record mentions is kept', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Front desk',
+        ops: [createItem(itemId, { status: 'dirty' })],
+    });
+
+    const send = async (photoId: string): Promise<void> => {
+        const response = await upload(server.url, { photoId, itemId, mime: 'image/jpeg', width: 4, height: 4, data: JPEG.toString('base64'), actor: 'Nomsa', deviceId: 'phone-housekeeping' });
+        assert.equal(response.status, 200);
+    };
+
+    const orphan = crypto.randomUUID();
+    const shown = crypto.randomUUID();
+    const mentioned = crypto.randomUUID();
+    await send(orphan);
+    await send(shown);
+    await send(mentioned);
+
+    // One is pointed at by the room, one only by the record of it being added, and
+    // one by nothing at all: a phone that died between the upload and the field.
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'photo', value: shown, baseRev: 0 }],
+    });
+    await db.query(
+        `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+         VALUES ($1, 'photo', $2::jsonb, 1, 'Nomsa', 'phone-housekeeping', $3, 'shared')`,
+        [itemId, JSON.stringify(mentioned), crypto.randomUUID()],
+    );
+    // Everything is two days old, so age is not what decides it.
+    await db.query("UPDATE photo SET created_at = now() - interval '2 days'");
+
+    const swept = await sweepOrphanPhotos(db);
+    assert.equal(swept, 1, 'only the picture nobody points at goes');
+
+    const left = await db.query<{ id: string }>('SELECT id FROM photo ORDER BY id');
+    assert.deepEqual(
+        left.rows.map((row) => row.id).sort(),
+        [shown, mentioned].sort(),
+        'the picture on the room and the one the record mentions are both kept',
+    );
 });
