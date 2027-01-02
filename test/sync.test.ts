@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyBatch } from '../src/sync/apply.js';
-import { getItem, listConflicts, resolveConflict } from '../src/sync/read.js';
+import { getItem, listConflicts, pullChanges, resolveConflict } from '../src/sync/read.js';
 import { count, createItem, freshDb, setField } from './helpers.js';
 
 test('two edits to different fields both land, and nobody is interrupted', async () => {
@@ -245,6 +245,50 @@ test('a decision carries the room it is about and the day that room belongs to',
     const [open] = await listConflicts(db);
     assert.equal(open?.room, 'Room 4');
     assert.equal(open?.serviceDate, '2026-12-21');
+
+    await db.close();
+});
+
+test('keeping what the server holds is a change the other phone hears about', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Front desk',
+        ops: [createItem(itemId, { status: 'dirty' })],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [setField(itemId, 'status', 'cleaning', 1)],
+    });
+    const conflicted = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [setField(itemId, 'status', 'ready', 1)],
+    });
+    const conflict = conflicted.results[0];
+    if (conflict?.status !== 'conflict') throw new Error('expected a conflict');
+
+    const before = await pullChanges(db, 0);
+    const outcome = await resolveConflict(db, {
+        conflictId: conflict.conflictId,
+        resolution: 'theirs',
+        actor: 'Front desk',
+        deviceId: 'board',
+        session: 'shared',
+    });
+    assert.equal(outcome.status, 'resolved');
+
+    // Thabo's phone wrote "ready" and the room kept "cleaning". Without a change
+    // saying so, his phone goes on showing "ready" and the two screens disagree
+    // about a room nobody has touched since.
+    const after = await pullChanges(db, before.cursor);
+    const told = after.changes.filter((change) => change.itemId === itemId && change.field === 'status');
+    assert.equal(told.length, 1, 'one change tells the phones what the room holds');
+    assert.equal(told[0]?.value, 'cleaning');
+    assert.equal(told[0]?.actor, 'Front desk');
 
     await db.close();
 });

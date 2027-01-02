@@ -311,7 +311,14 @@ export class Outbox {
                 this.local.remove(result.itemId);
             } else if (result.status === 'restored') {
                 report.restored.push(result);
-            } else if (result.status === 'conflict') report.conflicts.push(result);
+            } else if (result.status === 'conflict') {
+                report.conflicts.push(result);
+                // The server has an answer, and it is not the one this phone wrote:
+                // the field is waiting on a person, not on the network. Leaving it
+                // marked pending would keep the phone showing its own value for good,
+                // because a pending field never takes the server's.
+                if (result.field !== 'record') this.local.confirm(result.itemId, result.field);
+            }
             else report.rejected.push(result);
         }
 

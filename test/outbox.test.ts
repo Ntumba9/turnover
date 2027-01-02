@@ -193,3 +193,49 @@ test('a phone held by somebody else writes as them from then on', async () => {
 
     await db.close();
 });
+
+test('a write the server held as a decision stops looking like it is still on its way', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    const phone = new Outbox(new MemoryOutboxStore(), realClient(db), { deviceId: 'phone-a', actor: 'Nomsa' });
+    const desk = new Outbox(new MemoryOutboxStore(), realClient(db), { deviceId: 'phone-desk', actor: 'Thabo' });
+
+    await phone.create({
+        id: itemId,
+        kind: 'housekeeping',
+        room: 'Room 4',
+        serviceDate: '2026-12-21',
+        fields: { status: 'dirty', note: 'Two guests.' },
+    });
+    await phone.flush();
+    // The desk phone has the room on it, as a phone that has synced would.
+    desk.localState().put({
+        id: itemId,
+        kind: 'housekeeping',
+        room: 'Room 4',
+        serviceDate: '2026-12-21',
+        fields: { status: { value: 'dirty', rev: 1, pending: false }, note: { value: 'Two guests.', rev: 1, pending: false } },
+    });
+
+    // Both phones write the note from the version they last saw, so the second one
+    // is held as a decision.
+    await phone.set(itemId, 'note', 'Nomsa says late checkout.');
+    await phone.flush();
+    await desk.flush();
+    await desk.set(itemId, 'note', 'Thabo says key at the desk.');
+    const held = await desk.flush();
+    assert.equal(held.conflicts.length, 1);
+
+    // The phone that lost is not still waiting to send: the field is the server's
+    // again, and the decision is what asks the question.
+    assert.equal(desk.localState().get(itemId)?.fields.note?.pending, false, 'not pending after a decision');
+
+    // So the next word from the server lands, which is how the two phones stop
+    // showing different notes for the same room.
+    desk.localState().mergeChanges([
+        { seq: 99, itemId, field: 'note', value: 'Settled: late checkout.', rev: 9, actor: 'Front desk', deviceId: 'board', at: new Date().toISOString() },
+    ]);
+    assert.equal(desk.localState().get(itemId)?.fields.note?.value, 'Settled: late checkout.');
+
+    await db.close();
+});

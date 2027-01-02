@@ -285,6 +285,32 @@ export async function resolveConflict(
                 ],
             );
             await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [conflict.item_id]);
+        } else {
+            // Keeping what the server holds is still a decision, and the phone that
+            // wrote the other value has it on its own screen. A change is how that
+            // phone hears about it: without one, it shows its own note until somebody
+            // reloads, and the room reads two ways at once.
+            const kept = await tx.query<{ rev: number; value: unknown }>(
+                'SELECT rev, value FROM work_item_field WHERE item_id = $1 AND field = $2',
+                [conflict.item_id, conflict.field],
+            );
+            const row = kept.rows[0];
+            if (row) {
+                await tx.query(
+                    `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
+                     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
+                    [
+                        conflict.item_id,
+                        conflict.field,
+                        JSON.stringify(row.value),
+                        row.rev,
+                        args.actor,
+                        args.deviceId,
+                        randomUUID(),
+                        session,
+                    ],
+                );
+            }
         }
 
         const closed = await tx.query<ConflictRow>(
