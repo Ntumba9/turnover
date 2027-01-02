@@ -92,6 +92,8 @@ node scripts/screenshots.mjs      # in another, writes into screenshots/
 
 It cuts the signal on both phones, writes a note on the same room from each, and takes the pictures as the conflict appears and is decided, then does the same for a removal. `CHROME=/path/to/chrome` if Chrome is somewhere unusual, `BASE` if the demo is not on port 4000, `OUT` to write somewhere else.
 
+The board's picture is not from that script, because the board is PHP and the script drives the app: start `npm run demo`, start the board against it with `TURNOVER_API=http://localhost:4000 php -S 127.0.0.1:8080 -t board`, settle a decision with one of its own buttons, and take the page.
+
 ## The two tab demo
 
 1. Open `http://localhost:4000` and use the two buttons: one tab for the housekeeping phone, one for the front desk.
