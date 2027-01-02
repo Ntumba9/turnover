@@ -90,6 +90,8 @@ check('shows the note', contains($page, 'Bathroom floor still wet.'));
 check('puts the conflict above the rooms', strpos($page, 'Waiting on a decision') < strpos($page, 'class="rooms"'));
 check('says both values in the conflict', contains($page, 'Late checkout') && contains($page, 'the server holds'));
 check('reloads itself', contains($page, 'http-equiv="refresh"'));
+check('offers a date to jump to, for a day past tomorrow', contains($page, 'type="date" name="day" value="2026-12-24"'));
+check('and the jump asks the board itself rather than a script', contains($page, '<form class="jump" method="get" action="index.php">'));
 check('asks for the stylesheet it ships with', contains($page, 'styles.css'));
 
 echo "\norder and escaping\n";

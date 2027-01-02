@@ -496,6 +496,14 @@ function board_page(
     }
     $html[] = '</p>';
 
+    // Walking a day at a time is right for the shift, and no use to a manager
+    // planning next week. The date is the same board, asked for directly.
+    $html[] = '<form class="jump" method="get" action="index.php">';
+    $html[] = '<label for="jump-day">Another day</label>';
+    $html[] = '<input id="jump-day" type="date" name="day" value="' . e($day) . '" required>';
+    $html[] = '<button type="submit">Show</button>';
+    $html[] = '</form>';
+
     // What the day before did not finish. A room nobody got to is the first thing
     // a manager needs to know in the morning, and it is not on this day's list.
     $leftOver = board_left_over($allItems, $before);

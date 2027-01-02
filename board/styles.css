@@ -430,6 +430,44 @@ body {
     border-bottom-color: var(--ink);
 }
 
+/* Jumping to a date, for a manager planning past tomorrow. Small and quiet: on a
+   wall the board is for today, and this is the way to somewhere else. */
+.jump {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 16px 0 0;
+    font-size: 15px;
+    color: var(--second);
+}
+
+.jump label {
+    letter-spacing: 0.02em;
+}
+
+.jump input {
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fffdf8;
+    color: var(--ink);
+    font: inherit;
+}
+
+.jump button {
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fffdf8;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.jump button:hover {
+    border-color: var(--ink);
+}
+
 /* The day the board is showing, between the day before it and the day after. The
    two neighbours are links; this one is where you are, so it carries the weight. */
 .days .day-now {
@@ -464,7 +502,10 @@ body {
     .days .back,
     .left a,
     .foot,
-    .history .back {
+    .history .back,
+    /* A sheet of paper carries its own date and has nothing to press. */
+    .jump,
+    .conflicts .settle {
         display: none;
     }
 
