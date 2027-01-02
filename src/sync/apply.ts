@@ -260,8 +260,8 @@ interface MovedField {
  * itself instead of being taken.
  */
 async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
-    const found = await tx.query<{ deleted_at: Date | string | null; room: string; kind: ItemKind }>(
-        'SELECT deleted_at, room, kind FROM work_item WHERE id = $1 AND session_id = $2 FOR UPDATE',
+    const found = await tx.query<{ deleted_at: Date | string | null; room: string; kind: ItemKind; service_date: Date | string }>(
+        'SELECT deleted_at, room, kind, service_date FROM work_item WHERE id = $1 AND session_id = $2 FOR UPDATE',
         [op.itemId, who.session],
     );
     const item = found.rows[0];
@@ -280,7 +280,11 @@ async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
     }
     if (moved.length > 0) return recordDeleteConflict(tx, op, who, moved);
 
-    return tombstone(tx, op.itemId, who, op.opId, { room: item.room, kind: item.kind });
+    return tombstone(tx, op.itemId, who, op.opId, {
+        room: item.room,
+        kind: item.kind,
+        serviceDate: item.service_date instanceof Date ? item.service_date.toISOString().slice(0, 10) : String(item.service_date).slice(0, 10),
+    });
 }
 
 /**
@@ -293,7 +297,7 @@ async function tombstone(
     itemId: string,
     who: Who,
     opId: string,
-    room: { room: string; kind: ItemKind },
+    room: { room: string; kind: ItemKind; serviceDate?: string },
 ): Promise<OpResult> {
     await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1', [itemId]);
     const change = await tx.query<{ seq: string }>(
@@ -301,7 +305,7 @@ async function tombstone(
          VALUES ($1, 'record', $2::jsonb, 0, $3, $4, $5, $6) RETURNING seq`,
         [
             itemId,
-            JSON.stringify({ deleted: true, room: room.room, kind: room.kind, at: new Date().toISOString() }),
+            JSON.stringify({ deleted: true, room: room.room, kind: room.kind, serviceDate: room.serviceDate, at: new Date().toISOString() }),
             who.actor,
             who.deviceId,
             opId,

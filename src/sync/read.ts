@@ -365,9 +365,10 @@ async function resolveDelete(
     }
 
     if (args.resolution === 'mine') {
-        const named = await tx.query<{ room: string; kind: ItemKind }>('SELECT room, kind FROM work_item WHERE id = $1', [
-            conflict.item_id,
-        ]);
+        const named = await tx.query<{ room: string; kind: ItemKind; service_date: Date | string }>(
+            'SELECT room, kind, service_date FROM work_item WHERE id = $1',
+            [conflict.item_id],
+        );
         await tx.query('UPDATE work_item SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL', [
             conflict.item_id,
         ]);
@@ -380,6 +381,12 @@ async function resolveDelete(
                     deleted: true,
                     room: named.rows[0]?.room ?? '',
                     kind: named.rows[0]?.kind ?? '',
+                    serviceDate:
+                        named.rows[0]?.service_date === undefined
+                            ? undefined
+                            : named.rows[0].service_date instanceof Date
+                              ? named.rows[0].service_date.toISOString().slice(0, 10)
+                              : String(named.rows[0].service_date).slice(0, 10),
                     at: new Date().toISOString(),
                 }),
                 args.actor,

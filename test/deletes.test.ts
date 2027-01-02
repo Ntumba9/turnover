@@ -41,9 +41,10 @@ test('removing a room takes it out of the list and leaves one tombstone for the 
     const pulled = await pullChanges(db, 0);
     const tombstone = pulled.changes.filter((change) => change.field === 'record');
     assert.equal(tombstone.length, 1);
-    const value = tombstone[0]?.value as { deleted?: boolean; room?: string };
+    const value = tombstone[0]?.value as { deleted?: boolean; room?: string; serviceDate?: string };
     assert.deepEqual(value.deleted, true);
     assert.equal(value.room, 'Room 4', 'the tombstone carries the name, so a report can still say which room went');
+    assert.equal(value.serviceDate, '2026-12-21', 'and the day, so a phone puts the way back under that day and not another');
 
     await db.close();
 });
@@ -158,6 +159,14 @@ test('the decision is refused when the room moved again after the card was drawn
     const again = await resolveConflict(db, { conflictId, resolution: 'mine', actor: 'Thabo', deviceId: 'phone-front-desk', session: 'shared' });
     assert.equal(again.status, 'resolved');
     assert.equal(await getItem(db, itemId), null);
+
+    // A removal decided at the desk leaves the same tombstone a phone leaves,
+    // day included, so the phone that lost the room has the way back.
+    const tombstones = (await pullChanges(db, 0)).changes.filter(
+        (change) => change.field === 'record' && (change.value as { deleted?: boolean } | null)?.deleted === true,
+    );
+    assert.equal(tombstones.length, 1);
+    assert.equal((tombstones[0]?.value as { serviceDate?: string }).serviceDate, '2026-12-21');
 
     await db.close();
 });

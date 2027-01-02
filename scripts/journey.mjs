@@ -100,6 +100,14 @@ try {
         await clickText(page, 'Remove this room');
         await clickText(page, 'Yes, remove it');
         await waitFor(page, () => [...document.querySelectorAll('.gone-room h3')].some((h) => h.textContent === 'Room 9'));
+        // A room belongs to its day, so tomorrow's removal is not on today's list.
+        await clickText(page, 'Today');
+        await sleep(400);
+        if (await page.evaluate(() => [...document.querySelectorAll('.gone-room h3')].some((h) => h.textContent === 'Room 9'))) {
+            throw new Error('Room 9 is on today\'s removed list');
+        }
+        await clickText(page, 'Tomorrow');
+        await sleep(400);
         await page.evaluate(() => { const c = [...document.querySelectorAll('.gone-room')].find((n) => n.querySelector('h3')?.textContent === 'Room 9'); c.click(); });
         await sleep(600);
         await clickText(page, 'Put this room back');

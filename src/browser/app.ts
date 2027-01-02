@@ -192,7 +192,7 @@ class App {
     private readonly photoUrls = new Map<string, string>();
     private readonly histories = new Map<string, HistoryEntry[]>();
     private readonly historyMore = new Map<string, boolean>();
-    private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string }>();
+    private readonly removed = new Map<string, { room: string; kind: string; actor: string; at: string; serviceDate?: string }>();
     private removedOpen: string | null = null;
     private removedStore!: IdbRemovedStore;
     /** Who is holding this phone, which is not always the person it was set up for. */
@@ -338,7 +338,13 @@ class App {
         const stored = await this.removedStore.all();
         const kept = pruneRemoved(stored, new Date());
         for (const entry of kept) {
-            this.removed.set(entry.itemId, { room: entry.room, kind: entry.kind, actor: entry.actor, at: entry.at });
+            this.removed.set(entry.itemId, {
+                room: entry.room,
+                kind: entry.kind,
+                actor: entry.actor,
+                at: entry.at,
+                serviceDate: entry.serviceDate,
+            });
         }
         if (kept.length !== stored.length) await this.removedStore.replace(kept);
     }
@@ -681,13 +687,14 @@ class App {
     private noteChange(change: ChangeRow): void {
         this.remember(change);
         if (change.field !== 'record') return;
-        const value = change.value as { deleted?: boolean; room?: string; kind?: string } | null;
+        const value = change.value as { deleted?: boolean; room?: string; kind?: string; serviceDate?: string } | null;
         if (value?.deleted) {
             const entry = {
                 room: value.room ?? 'A room',
                 kind: value.kind ?? 'housekeeping',
                 actor: change.actor,
                 at: change.at,
+                serviceDate: value.serviceDate,
             };
             this.removed.set(change.itemId, entry);
             void this.removedStore.put({ itemId: change.itemId, ...entry } satisfies RemovedRoom);
@@ -1465,28 +1472,28 @@ class App {
                 .join(', ');
             if (counts !== '') section.append(el('p', { class: 'counts' }, counts));
         }
+        const gone = this.removedSection(day);
         if (items.length === 0) {
             const said =
                 this.mineOnly && forDay.length > 0
                     ? 'None of this day\'s rooms are assigned to you.'
-                    : this.removed.size > 0 && forDay.length === 0
+                    : gone !== null && forDay.length === 0
                       ? // The last room of a day is the one most likely to be removed by
                         // mistake, and it used to take the way back off the screen with it.
                         `Nothing is left on the list for ${readDate(day)}. What was removed is below.`
                       : this.days().length === 0
-                    ? // A phone that has synced and found nothing is not waiting for
-                      // its first sync; saying so on a screen that says "Synced at
-                      // 03:42" reads as a bug in the app.
-                      this.lastSync !== null
-                        ? 'No rooms on this day yet.'
-                        : this.syncOn
-                          ? 'No rooms yet. Waiting for the first sync.'
-                          : 'No rooms on this phone yet. Turn sync on to pull them.'
-                    : `No rooms on the list for ${readDate(day)} yet.`;
+                        ? // A phone that has synced and found nothing is not waiting for
+                          // its first sync; saying so on a screen that says "Synced at
+                          // 03:42" reads as a bug in the app.
+                          this.lastSync !== null
+                            ? 'No rooms on this day yet.'
+                            : this.syncOn
+                              ? 'No rooms yet. Waiting for the first sync.'
+                              : 'No rooms on this phone yet. Turn sync on to pull them.'
+                        : `No rooms on the list for ${readDate(day)} yet.`;
             section.append(el('p', { class: 'empty' }, said));
         }
         for (const item of items) section.append(this.roomCard(item));
-        const gone = this.removedSection();
         if (gone !== null) section.append(gone);
         section.append(this.addRoomRow());
         return section;
@@ -1495,16 +1502,22 @@ class App {
     /**
      * Rooms somebody removed, kept on the phone so a mistake has a way back. It
      * stays on the screen when the day's list is empty: removing the last room of
-     * a day must not take the way back to it off the screen as well.
+     * a day must not take the way back to it off the screen as well. A room belongs
+     * to its day here too, so yesterday's removal does not sit under today's list.
      */
-    private removedSection(): HTMLElement | null {
-        if (this.removed.size === 0) return null;
+    private removedSection(day: string): HTMLElement | null {
+        const mine = [...this.removed.entries()].filter(
+            // An entry from before the phone kept the day stays where it is, because
+            // losing the way back to a room is worse than a row on the wrong day.
+            ([, entry]) => entry.serviceDate === undefined || entry.serviceDate === day,
+        );
+        if (mine.length === 0) return null;
         const gone = el(
             'section',
             { class: 'gone' },
-            el('h2', { class: 'section-title' }, 'Removed', el('span', { class: 'count' }, String(this.removed.size))),
+            el('h2', { class: 'section-title' }, 'Removed', el('span', { class: 'count' }, String(mine.length))),
         );
-        for (const [itemId, entry] of this.removed) {
+        for (const [itemId, entry] of mine) {
             gone.append(
                 el(
                     'article',

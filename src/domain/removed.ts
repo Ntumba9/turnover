@@ -13,6 +13,8 @@ export interface RemovedRoom {
     kind: string;
     actor: string;
     at: string;
+    /** The day the room was on. Missing on entries written before the phone kept it. */
+    serviceDate?: string;
 }
 
 export const REMOVED_KEEP = 30;
