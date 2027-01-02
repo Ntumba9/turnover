@@ -389,9 +389,11 @@ body {
     border-bottom-color: var(--ink);
 }
 
-/* The day the board is showing, between the day before it and the day after. */
+/* The day the board is showing, between the day before it and the day after. The
+   two neighbours are links; this one is where you are, so it carries the weight. */
 .days .day-now {
     color: var(--ink);
+    font-weight: 600;
 }
 
 /* On paper the board is a list somebody carries to a meeting: black on white, no
