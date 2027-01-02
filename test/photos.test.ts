@@ -214,3 +214,47 @@ test('the queue uploads a picture once and keeps one that fails for the next try
     assert.equal((await queue.pending()).length, 0);
     assert.deepEqual(uploaded, ['p1'], 'the server saw it once');
 });
+
+test('a picture the server refuses comes off the queue instead of being retried for ever', async () => {
+    const store = new Map<string, PendingPhoto>();
+    const photoStore: PhotoStore = {
+        all: async () => [...store.values()],
+        save: async (photo) => void store.set(photo.id, photo),
+        remove: async (id) => void store.delete(id),
+    };
+    class Refusal extends Error {
+        constructor(readonly status: number, message: string) {
+            super(message);
+        }
+    }
+    let answer: 'refuse' | 'later' | 'ok' = 'refuse';
+    const queue = new PhotoQueue(photoStore, {
+        upload: async (payload) => {
+            if (answer === 'refuse') throw new Refusal(413, 'a photo must be 640 KB or smaller');
+            if (answer === 'later') throw new Refusal(429, 'too many pictures for now');
+            return { photoId: payload.photoId, url: `/photos/${payload.photoId}`, duplicate: false };
+        },
+    }, { deviceId: 'phone-front-desk', actor: 'Thabo' });
+
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
+    await queue.queue({ id: 'p1', itemId: 'i1', mime: 'image/jpeg', width: 10, height: 10, blob });
+
+    const refused = await queue.drain();
+    assert.equal(refused.refused.length, 1);
+    assert.match(refused.refused[0]?.reason ?? '', /640 KB/);
+    assert.equal(refused.waiting, 0);
+    assert.equal((await queue.pending()).length, 0, 'a refused picture does not sit in the queue for ever');
+
+    // "Not now" is not a refusal: the same picture is tried again.
+    await queue.queue({ id: 'p2', itemId: 'i1', mime: 'image/jpeg', width: 10, height: 10, blob });
+    answer = 'later';
+    const later = await queue.drain();
+    assert.equal(later.refused.length, 0);
+    assert.equal(later.waiting, 1);
+    assert.equal((await queue.pending()).length, 1, 'the server asking for it later keeps it queued');
+
+    answer = 'ok';
+    const sent = await queue.drain();
+    assert.deepEqual(sent.uploaded, ['p2']);
+    assert.equal((await queue.pending()).length, 0);
+});

@@ -39,6 +39,22 @@ export interface PhotoReport {
     uploaded: string[];
     waiting: number;
     failed: { id: string; reason: string }[];
+    /**
+     * Pictures the server refused outright: too big, not a picture, or a room it
+     * has never heard of. They are taken off the queue, because trying again will
+     * not change the answer and a queue that never empties is a lie about what the
+     * phone still owes.
+     */
+    refused: { id: string; reason: string }[];
+}
+
+/** The server said no to this picture, rather than "not now". */
+function refusedStatus(error: unknown): number | null {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status !== 'number') return null;
+    // 408 and 429 are the server asking for the same picture again in a moment.
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) return status;
+    return null;
 }
 
 /**
@@ -76,7 +92,7 @@ export class PhotoQueue {
 
     /** One pass over the queue. A photo that fails stays queued for the next try. */
     async drain(): Promise<PhotoReport> {
-        const report: PhotoReport = { uploaded: [], waiting: 0, failed: [] };
+        const report: PhotoReport = { uploaded: [], waiting: 0, failed: [], refused: [] };
         for (const photo of await this.store.all()) {
             try {
                 const data = await toBase64(photo.blob);
@@ -93,8 +109,14 @@ export class PhotoQueue {
                 await this.store.remove(photo.id);
                 report.uploaded.push(photo.id);
             } catch (error) {
+                const reason = error instanceof Error ? error.message : 'upload failed';
+                if (refusedStatus(error) !== null) {
+                    await this.store.remove(photo.id);
+                    report.refused.push({ id: photo.id, reason });
+                    continue;
+                }
                 report.waiting++;
-                report.failed.push({ id: photo.id, reason: error instanceof Error ? error.message : 'upload failed' });
+                report.failed.push({ id: photo.id, reason });
             }
         }
         return report;

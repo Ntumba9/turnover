@@ -493,6 +493,20 @@ class App {
                     detail: `picture not sent yet: ${pictures.failed[0]?.reason ?? 'upload failed'}. It stays queued.`,
                 });
             }
+            if (pictures.refused.length > 0) {
+                // A refusal is not a delay: the picture will never go, so it comes off
+                // the queue and the person is told, rather than the bar saying "1
+                // picture waiting" for the rest of the shift.
+                await this.log.append({
+                    at: new Date().toISOString(),
+                    kind: 'error',
+                    room: '',
+                    field: '',
+                    value: '',
+                    detail: `picture refused and taken off the queue: ${pictures.refused[0]?.reason ?? 'the server said no'}.`,
+                });
+                this.picturesWaiting = await this.photos.pending();
+            }
             await this.pull();
             this.syncError = null;
             this.retryIn = 0;
