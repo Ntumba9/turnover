@@ -1,3 +1,4 @@
+import { seedingEnabled } from '../config.js';
 import { connectPg } from '../db/pg.js';
 import { migrate } from '../db/migrate.js';
 import type { Db } from '../db/types.js';
@@ -5,13 +6,13 @@ import { seedDemo } from '../demo/seed.js';
 import { createFetchHandler } from './handler.js';
 
 /**
- * A fresh database is migrated and given the fictional rooms before it answers
- * anything. Both steps are idempotent, so a cold start costs one check and a warm
- * instance skips it.
+ * A fresh database is migrated, and given the fictional rooms unless this is a
+ * deployment somebody actually uses. Both steps are idempotent, so a cold start
+ * costs one check and a warm instance skips it.
  */
 export async function prepareDatabase(db: Db): Promise<Db> {
     await migrate(db);
-    await seedDemo(db);
+    if (seedingEnabled()) await seedDemo(db);
     return db;
 }
 

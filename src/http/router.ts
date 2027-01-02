@@ -1,3 +1,4 @@
+import { seedingEnabled } from '../config.js';
 import { isUuid } from '../domain/fields.js';
 import { MAX_PHOTO_BYTES_PER_SESSION, MAX_PHOTOS_PER_SESSION } from '../domain/limits.js';
 import type { Db } from '../db/types.js';
@@ -80,7 +81,7 @@ export async function handleRequest(
     // A public demo hands each visitor their own rooms. Anywhere else the session
     // header is ignored, so a real lodge cannot be split into sets by a header.
     const session = options.publicDemo === true ? sessionOf(request) : 'shared';
-    if (session !== 'shared') await seedSession(db, session);
+    if (session !== 'shared' && seedingEnabled()) await seedSession(db, session);
     const { method, path, query, body } = request;
 
     if (method === 'GET' && path === '/health') {

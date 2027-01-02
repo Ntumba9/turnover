@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDatabase, port } from './config.js';
+import { openDatabase, port, seedingEnabled } from './config.js';
 import { migrate } from './db/migrate.js';
 import type { Db } from './db/types.js';
 import { resetDemo, seedDemo } from './demo/seed.js';
@@ -142,7 +142,7 @@ export async function startServer(db: Db, listenPort: number): Promise<{ url: st
 if (import.meta.url === `file://${process.argv[1]}`) {
     const db = await openDatabase();
     await migrate(db);
-    if (demoEnabled()) {
+    if (demoEnabled() && seedingEnabled()) {
         const seeded = await seedDemo(db);
         if (seeded) console.log(`seeded ${seeded} demo items`);
     }

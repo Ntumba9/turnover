@@ -15,3 +15,12 @@ export async function openDatabase(): Promise<Db> {
 export function port(): number {
     return Number(process.env.PORT ?? 4000);
 }
+
+/**
+ * Whether a fresh database gets the fictional rooms. The demo needs them, a lodge
+ * does not: with TURNOVER_SEED=0 the phones and the board start empty and every
+ * room on them is one somebody added.
+ */
+export function seedingEnabled(): boolean {
+    return process.env.TURNOVER_SEED !== '0';
+}

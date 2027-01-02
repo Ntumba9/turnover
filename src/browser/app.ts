@@ -1425,9 +1425,14 @@ class App {
                 this.mineOnly && forDay.length > 0
                     ? 'None of this day\'s rooms are assigned to you.'
                     : this.days().length === 0
-                    ? this.syncOn
-                        ? 'No rooms yet. Waiting for the first sync.'
-                        : 'No rooms on this phone yet. Turn sync on to pull them.'
+                    ? // A phone that has synced and found nothing is not waiting for
+                      // its first sync; saying so on a screen that says "Synced at
+                      // 03:42" reads as a bug in the app.
+                      this.lastSync !== null
+                        ? 'No rooms on this day yet.'
+                        : this.syncOn
+                          ? 'No rooms yet. Waiting for the first sync.'
+                          : 'No rooms on this phone yet. Turn sync on to pull them.'
                     : `No rooms on the list for ${readDate(day)} yet.`;
             section.append(el('p', { class: 'empty' }, said));
             section.append(this.addRoomRow());

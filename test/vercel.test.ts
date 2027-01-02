@@ -144,3 +144,26 @@ test('the deployed entry says what is missing instead of falling back to a file 
         if (previous !== undefined) process.env.DATABASE_URL = previous;
     }
 });
+
+test('a deployment a lodge actually uses starts with no fictional rooms in it', async (t) => {
+    const db = await connectPglite();
+    const previous = process.env.TURNOVER_SEED;
+    process.env.TURNOVER_SEED = '0';
+    t.after(async () => {
+        if (previous === undefined) delete process.env.TURNOVER_SEED;
+        else process.env.TURNOVER_SEED = previous;
+        await db.close();
+    });
+
+    await prepareDatabase(db);
+    const rooms = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM work_item');
+    // A real deployment turned the demo off and still got seven fictional rooms,
+    // put back on the current day every morning. Nothing on that board would have
+    // been the lodge's.
+    assert.equal(Number(rooms.rows[0]?.n), 0, 'no demo rooms on a real deployment');
+
+    const tables = await db.query<{ n: string }>(
+        "SELECT count(*)::text AS n FROM information_schema.tables WHERE table_name = 'work_item'",
+    );
+    assert.equal(tables.rows[0]?.n, '1', 'the schema is still there to be written to');
+});
