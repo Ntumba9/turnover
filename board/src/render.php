@@ -242,6 +242,27 @@ function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone, 
 }
 
 /**
+ * The two buttons a decision gets, in the words of what they would do rather than
+ * "mine" and "theirs", which mean nothing to the person reading the wall.
+ *
+ * @return array<string, string>
+ */
+function board_choices(array $conflict): array
+{
+    if ((string) ($conflict['field'] ?? '') === 'record') {
+        return ['mine' => 'Let the room go', 'theirs' => 'Keep the room'];
+    }
+    // The sentence above the buttons already quotes both values in full. Repeating
+    // them here, cut off to fit, read worse than naming whose version each is.
+    $actor = trim((string) ($conflict['actor'] ?? ''));
+
+    return [
+        'mine' => $actor === '' ? 'Use what the phone wrote' : 'Use what ' . $actor . ' wrote',
+        'theirs' => 'Keep what the room already says',
+    ];
+}
+
+/**
  * Rooms by state, worst first, each group sorted by room name.
  *
  * @return array{0: list<array{state: string, rooms: list<array>}>, 1: array<string, int>}
@@ -328,6 +349,25 @@ function board_summary(array $counts, int $conflicts): string
 }
 
 /**
+ * What the board says after somebody at the desk settled a decision, or tried to.
+ * The page carries a code rather than the words, so the only sentences a visitor
+ * can put on the board are the ones below.
+ */
+function board_flash(string $code): string
+{
+    return match ($code) {
+        'settled-mine' => 'Settled. The room now says what the phone wrote.',
+        'settled-theirs' => 'Settled. The room keeps what the server already had.',
+        'gone' => 'That decision was already settled, so nothing changed.',
+        'moved' => 'The room changed again while this page was open, so nothing was settled. This page has the newer version.',
+        'illegal' => 'The rules for this room do not allow that change, so nothing was settled.',
+        'down' => 'The server did not answer, so nothing was settled.',
+        'stale' => 'This page was out of date, so nothing was settled. Try again from the board.',
+        default => '',
+    };
+}
+
+/**
  * The whole page. Pure: the same state and config give the same HTML, which is
  * what the tests hold it to.
  */
@@ -338,6 +378,8 @@ function board_page(
     ?string $staleAt,
     ?string $error,
     ?string $day = null,
+    ?string $said = null,
+    string $token = '',
 ): string {
     $title = (string) ($config['title'] ?? '');
     $refresh = (int) ($config['refresh'] ?? 60);
@@ -417,6 +459,12 @@ function board_page(
 
     $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
 
+    // What the desk just did, said plainly, because a button that changes a room
+    // and then says nothing leaves the person wondering whether it took.
+    if ($said !== null && $said !== '') {
+        $html[] = '<p class="said">' . e($said) . '</p>';
+    }
+
     // The handover question: who is still holding rooms, and how many. Read from
     // the grouped rooms, which are the ones with a plain assignee on them.
     $flat = [];
@@ -470,7 +518,22 @@ function board_page(
             if (!is_array($conflict)) {
                 continue;
             }
-            $html[] = '<li>' . e(board_conflict_line($conflict, $rooms, $zone, $now)) . '</li>';
+            $html[] = '<li>';
+            $html[] = '<p class="what">' . e(board_conflict_line($conflict, $rooms, $zone, $now)) . '</p>';
+            // The two ways out, on the wall screen, because the person holding the
+            // phone may have gone home and the room still needs settling.
+            $id = (string) ($conflict['id'] ?? '');
+            if ($token !== '' && board_photo_id($id) !== null) {
+                $html[] = '<form class="settle" method="post" action="index.php">';
+                $html[] = '<input type="hidden" name="day" value="' . e($day) . '">';
+                $html[] = '<input type="hidden" name="conflict" value="' . e($id) . '">';
+                $html[] = '<input type="hidden" name="token" value="' . e($token) . '">';
+                foreach (board_choices($conflict) as $value => $label) {
+                    $html[] = '<button type="submit" name="resolution" value="' . e($value) . '">' . e($label) . '</button>';
+                }
+                $html[] = '</form>';
+            }
+            $html[] = '</li>';
         }
         $html[] = '</ul>';
         $html[] = '</section>';

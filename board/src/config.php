@@ -11,6 +11,8 @@ function board_config(): array
         'refresh' => 60,
         'timeout' => 5.0,
         'timezone' => 'Africa/Johannesburg',
+        // The name a decision settled from the board is recorded under.
+        'desk' => 'Front desk',
     ];
     $file = dirname(__DIR__) . '/config.php';
     if (is_file($file)) {

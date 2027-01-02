@@ -211,3 +211,87 @@ function board_cache_read(string $file): ?array
 
     return is_array($decoded) && isset($decoded['items']) ? $decoded : null;
 }
+
+/**
+ * The board's one write. The front desk can settle a decision without walking to a
+ * phone, because the decision is on the wall in front of them and the person who
+ * made it may have gone home.
+ *
+ * The answer is a short code rather than a sentence: the page it lands on says the
+ * sentence, and a code cannot be talked into saying something else.
+ */
+function board_resolve(
+    string $base,
+    float $timeout,
+    string $conflictId,
+    string $resolution,
+    string $actor,
+    string $deviceId,
+): string {
+    if (board_photo_id($conflictId) === null || ($resolution !== 'mine' && $resolution !== 'theirs')) {
+        return 'stale';
+    }
+    $handle = curl_init(rtrim($base, '/') . '/conflicts/' . $conflictId . '/resolve');
+    if ($handle === false) {
+        return 'down';
+    }
+    $payload = json_encode(['resolution' => $resolution, 'actor' => $actor, 'deviceId' => $deviceId]);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload === false ? '{}' : $payload,
+        CURLOPT_TIMEOUT_MS => (int) round($timeout * 1000),
+        CURLOPT_CONNECTTIMEOUT_MS => (int) round(min($timeout, 3.0) * 1000),
+        CURLOPT_HTTPHEADER => ['content-type: application/json', 'accept: application/json'],
+    ]);
+    $body = curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+    $error = curl_error($handle);
+    curl_close($handle);
+
+    if ($body === false) {
+        return 'down';
+    }
+    if ($status === 200) {
+        return $resolution === 'mine' ? 'settled-mine' : 'settled-theirs';
+    }
+    if ($status === 404) {
+        return 'gone';
+    }
+    if ($status === 409) {
+        // Two refusals share the code: the room moved again under the page, or the
+        // change is one the rules for that room do not allow. The API's own words
+        // are the only thing that tells them apart.
+        $said = json_decode((string) $body, true);
+        $reason = is_array($said) && isset($said['error']) ? (string) $said['error'] : '';
+
+        return str_contains($reason, 'changed again') ? 'moved' : 'illegal';
+    }
+
+    return $error === '' ? 'down' : 'down';
+}
+
+/**
+ * The value that says a posted form came from a page this board rendered. It is
+ * not a login: it stops another site, or a stray refresh of an old tab, from
+ * settling a decision nobody at the desk asked to settle.
+ */
+function board_token(string $cacheDir): string
+{
+    $directory = rtrim($cacheDir, '/');
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+        return '';
+    }
+    $file = $directory . '/token';
+    $existing = @file_get_contents($file);
+    if (is_string($existing) && preg_match('/^[0-9a-f]{32}$/', $existing) === 1) {
+        return $existing;
+    }
+    $token = bin2hex(random_bytes(16));
+    if (@file_put_contents($file, $token) === false) {
+        return '';
+    }
+    @chmod($file, 0640);
+
+    return $token;
+}

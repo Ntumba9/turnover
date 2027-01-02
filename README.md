@@ -159,13 +159,14 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 - **Background sync on every browser.** The queue is sent by the service worker when the browser has a connection again, with no tab open. That is the Background Sync API, which only Chromium browsers have: Chrome, Edge, Samsung Internet. On Safari and Firefox the queue goes when the app is next open. The browser also decides when to wake the worker, so it is not instant, and a phone whose browser has killed the worker waits for the next open.
 - **Merging two edits of one long note.** That stays a conflict a person resolves, by design.
 - **One timezone.** The demo seeds its rooms onto the lodge's day, in `TURNOVER_TZ` (Africa/Johannesburg by default), because the deployed function runs in UTC and at one in the morning UTC is still yesterday. A lodge in another timezone sets that variable. The phones use their own clock, so a phone set to the wrong timezone shows the wrong day.
+- **A login on the board.** Anyone who can reach the board's address can settle a decision from it. The value on the form stops another site, or a stale tab, from posting one; it is not a login and does not say who is at the desk. The record names the desk from the config, so it says a decision was made from the board and not by which person. A board on a lodge's own network behind the router is the shape this fits.
 - **Rate limits and abuse.** There is no login and no per-address rate limit. What there is: a body cap, at most 200 operations in one sync, a ceiling of 400 rooms, 120 pictures and 24 MB of pictures per set of rooms, and a picture can only be written to a room in the same set. That stops one set of rooms from filling the database, not a determined script from opening one visitor session after another. The local demo runs on a laptop and the deployed one is a public demo; nothing real belongs in it.
 
 ## The back office board (PHP)
 
 The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else. It asks the API for three days of rooms, the day on screen and the days either side, rather than for every room the lodge has ever had, because it refreshes every minute and a year of rooms would arrive every minute with it.
 
-![The back office board: the decision waiting at the top with both notes, then who is holding what, then every room grouped by state, dirty first](screenshots/board.png)
+![The back office board: the decision waiting at the top with both notes and the two buttons that settle it, then who is holding what, then every room grouped by state, dirty first](screenshots/board.png)
 
 ### Running it
 
@@ -175,13 +176,14 @@ cp config.php.example config.php   # api, title, refresh seconds, timezone
 php -S 0.0.0.0:8080                # any host with PHP 8: shared hosting, a Pi, a laptop
 ```
 
-Point the web root at `board/` and that is the whole install. `TURNOVER_API` in the environment overrides the config for a quick check.
+Point the web root at `board/` and that is the whole install. `TURNOVER_API` in the environment overrides the config for a quick check. `desk` in the config is the name a decision settled from the board is written under, so a room's record says the desk settled it rather than naming a phone that was not there. The board needs its `cache/` directory writable: that is where the last good board, the photo cache and the form value live.
 
 Which rooms it reads: the board shows the shared set, the rooms the seed put there. The example config points at `npm run demo` on your machine, where the board and the phones move together. The public demo at `turnover-alpha.vercel.app` gives each visitor their own copy of the rooms, so a board pointed at that link shows the seeded rooms and will not follow what a visitor does on their phone.
 
 ### What it shows
 
 - **Conflicts first, when there are any.** Each one reads as a sentence: which room, which field, what was written, what the server holds, who wrote it, and how long the decision has been waiting ("Waiting since 08:16, 4h ago"). A removal reads as a removal, and says how long that has waited too.
+- **Settling one, from the screen it is on.** Under each decision sit two buttons, "Use what Nomsa wrote" and "Keep what the room already says", and the room follows at once. The person holding the phone may have gone home, and walking to a phone to answer a question the board is already showing is how a room stays dirty. The page answers with a redirect carrying a short code, so a refresh cannot settle the same decision twice, and the sentence it says back is written by the board rather than passed through the address bar. A form that came from another site, or from a tab left open since the last restart, is refused and nothing is settled. A refusal from the API is said plainly: the decision was already settled, the room moved again while the page was open, the rules for that room do not allow the change, or the server did not answer.
 - **A ticket's urgency, on the list and on the ticket.** An urgent ticket carries a badge on its row, so the front desk can see it without opening every one, and the urgency can be changed on the ticket itself rather than only chosen when it was written. A low one is marked quietly; a normal one is not marked at all.
 - **Reporting a problem**, from either phone. Whoever finds the broken thing writes it on the room in front of them, picks low, normal or urgent, adds a picture if it helps, and the phone writes a maintenance ticket on that room. The housekeeper is usually the one standing in the room, so making her walk to the desk to say it is how a tap stays dripping until the afternoon. She gets a line back saying it was reported, and the ticket's own badge says whether it has reached the server yet.
 - **A shared phone says who is holding it.** Small lodges hand one phone around, so the phone asks: the name at the top is the name in the record for whatever happens next, and it is remembered across a reload. Nomsa's morning stays hers when Lerato takes over after lunch.

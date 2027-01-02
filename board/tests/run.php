@@ -391,5 +391,54 @@ check('the last good board survives a write and a read', is_array($read) && coun
 @rmdir(dirname($cacheFile));
 check('a missing cache reads as nothing rather than an error', board_cache_read($cacheFile) === null);
 
+
+echo "\nsettling a decision from the board\n";
+$decision = [
+    'id' => '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01',
+    'itemId' => 'b',
+    'field' => 'note',
+    'mine' => 'Late checkout',
+    'theirs' => 'Bathroom floor still wet.',
+    'actor' => 'Thabo',
+    'createdAt' => '2026-12-24T07:20:00.000Z',
+];
+$withDecision = ['fetched_at' => '2026-12-24T09:42:00+02:00', 'items' => [room('b', 'Room 4', 'dirty', 'Thabo', 'Bathroom floor still wet.')], 'conflicts' => [$decision]];
+$withButtons = board_page($withDecision, $config, $zone, null, null, '2026-12-24', null, 'a1b2c3');
+check('a decision carries the two ways to settle it', contains($withButtons, 'name="resolution" value="mine"') && contains($withButtons, 'name="resolution" value="theirs"'));
+check('the buttons say what they would do, not "mine" and "theirs"', contains($withButtons, 'Use what Thabo wrote'));
+check('and the other one is the value the room already has', contains($withButtons, 'Keep what the room already says'));
+check('the sentence above the buttons still quotes both values in full', contains($withButtons, 'the server holds &quot;Bathroom floor still wet.&quot;'));
+$nameless = board_choices(['field' => 'note', 'mine' => 'a', 'theirs' => 'b']);
+check('a decision with no name on it says the phone rather than nobody', $nameless['mine'] === 'Use what the phone wrote');
+check('the form posts back to the board', contains($withButtons, 'method="post" action="index.php"'));
+check('it carries the decision and the day', contains($withButtons, 'name="conflict" value="3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01"') && contains($withButtons, 'name="day" value="2026-12-24"'));
+check('and the value that says the form came from this board', contains($withButtons, 'name="token" value="a1b2c3"'));
+
+$noToken = board_page($withDecision, $config, $zone, null, null, '2026-12-24');
+check('a board that cannot write a token offers no button that would fail', !contains($noToken, 'name="resolution"'));
+
+$removalButtons = board_choices($removal);
+check('a removal offers letting the room go or keeping it', $removalButtons === ['mine' => 'Let the room go', 'theirs' => 'Keep the room']);
+
+check('a settled decision says the phone version won', board_flash('settled-mine') === 'Settled. The room now says what the phone wrote.');
+check('the other way says the server version stands', board_flash('settled-theirs') === 'Settled. The room keeps what the server already had.');
+check('a decision somebody else settled first says so', contains(board_flash('gone'), 'already settled'));
+check('a room that moved again says nothing was settled', contains(board_flash('moved'), 'nothing was settled'));
+check('a refused change says nothing was settled', contains(board_flash('illegal'), 'nothing was settled'));
+check('an unreachable server says nothing was settled', contains(board_flash('down'), 'nothing was settled'));
+check('a stale form says nothing was settled', contains(board_flash('stale'), 'nothing was settled'));
+check('a code nobody wrote says nothing at all', board_flash('something-else') === '');
+
+$after = board_page($state, $config, $zone, null, null, '2026-12-24', board_flash('settled-mine'), 'a1b2c3');
+check('what the desk just did is said under the count', contains($after, 'class="said">Settled. The room now says what the phone wrote.'));
+check('a page with nothing to say carries no line', !contains($page, 'class="said"'));
+
+$hostileSaid = board_page($state, $config, $zone, null, null, '2026-12-24', '<script>alert(1)</script>', 'a1b2c3');
+check('a line passed in from outside cannot inject markup', !contains($hostileSaid, '<script>alert(1)</script>'));
+
+echo "\nthe board's one write\n";
+check('a decision id that is not a uuid never reaches the API', board_resolve('http://127.0.0.1:9', 0.2, 'c1', 'mine', 'Front desk', 'board') === 'stale');
+check('a resolution that is neither way is refused', board_resolve('http://127.0.0.1:9', 0.2, '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01', 'both', 'Front desk', 'board') === 'stale');
+check('a server that is not there is said to be down', board_resolve('http://127.0.0.1:9', 0.2, '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01', 'mine', 'Front desk', 'board') === 'down');
 echo "\n{$checks} checks, {$failures} failed\n";
 exit($failures === 0 ? 0 : 1);

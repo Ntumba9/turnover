@@ -1,6 +1,7 @@
 <?php
 
-// Copy to config.php on the host. Nothing here is secret: the board only reads.
+// Copy to config.php on the host. Nothing here is secret. The board reads the API,
+// and its one write is settling a decision somebody at the desk answers.
 return [
     // The API the board reads. `npm run demo` serves this on port 4000 and its
     // rooms move with the phones, which is what you want to see the board work.
@@ -14,4 +15,7 @@ return [
     'refresh' => 60,
     'timeout' => 5.0,
     'timezone' => 'Africa/Johannesburg',
+    // The name a decision settled from this screen is written under, so a room's
+    // record says the desk settled it rather than naming a phone that was not there.
+    'desk' => 'Front desk',
 ];
