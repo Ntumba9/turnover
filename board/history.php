@@ -36,9 +36,11 @@ if (!preg_match('/^[0-9a-f-]{36}$/i', $id)) {
 $error = null;
 $history = null;
 $room = null;
+$item = null;
 try {
     $found = board_get(rtrim((string) $config['api'], '/') . '/items/' . $id, (float) $config['timeout']);
-    $room = is_array($found['item'] ?? null) ? (string) ($found['item']['room'] ?? '') : null;
+    $item = is_array($found['item'] ?? null) ? $found['item'] : null;
+    $room = is_array($item) ? (string) ($item['room'] ?? '') : null;
 } catch (BoardUnreachable) {
     // A removed room has no entry in the item list; its name comes from the removal row.
 }
@@ -52,4 +54,4 @@ try {
 
 header('content-type: text/html; charset=utf-8');
 header('cache-control: no-store');
-echo board_history_page($id, $history, $hasMore ?? false, $error, $config, $zone, $now, $room, $only);
+echo board_history_page($id, $history, $hasMore ?? false, $error, $config, $zone, $now, $room, $only, $item);

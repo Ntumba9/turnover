@@ -130,6 +130,11 @@ check('it says what each change did', contains($historyPage, 'Nomsa moved the st
 check('and who wrote the note', contains($historyPage, 'Thabo wrote a note'));
 check('a removal reads as a removal', contains($historyPage, 'Thabo removed the room'));
 check('it links back to the board', contains($historyPage, 'Back to the board'));
+
+$withItem = board_history_page('11111111-1111-4111-8111-111111111104', $entries, false, null, $config, $zone, new DateTimeImmutable('2026-12-29T09:00:00+02:00'), 'Room 6', 'all', room('11111111-1111-4111-8111-111111111104', 'Room 6', 'ready', 'Nomsa'));
+check('the record says where the room stands now', contains($withItem, 'Now: Ready, Nomsa'));
+check('and how long it has stood there', contains($withItem, 'Now: Ready, Nomsa, '));
+check('a record with no room to ask about says nothing about now', !contains($historyPage, 'Now:'));
 check('a page with more behind it offers the way back', contains(board_history_page('11111111-1111-4111-8111-111111111104', $entries, true, null, $config, $zone, new DateTimeImmutable('now')), 'Show earlier'));
 check('an unreachable server says so on this page too', contains(board_history_page('11111111-1111-4111-8111-111111111104', null, false, 'connection refused', $config, $zone, new DateTimeImmutable('now')), 'cannot be read right now'));
 

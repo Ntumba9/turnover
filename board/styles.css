@@ -365,6 +365,13 @@ body {
     }
 }
 
+/* Where the room stands now, above the record of how it got there. */
+.now {
+    margin: 18px 0 0;
+    font-size: 18px;
+    color: var(--ink);
+}
+
 .timeline {
     margin: 26px 0 0;
     padding: 0;

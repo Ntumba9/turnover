@@ -695,6 +695,7 @@ function board_history_page(
     DateTimeImmutable $now,
     ?string $roomName = null,
     string $only = 'all',
+    ?array $item = null,
 ): string {
     $title = (string) ($config['title'] ?? '');
     $room = $roomName !== null && $roomName !== '' ? $roomName : null;
@@ -713,6 +714,25 @@ function board_history_page(
     $html[] = '<link rel="stylesheet" href="styles.css"></head><body><main class="board">';
     $html[] = '<header class="head"><div class="brand">' . ($title !== '' ? '<p class="lodge">' . e($title) . '</p>' : '') . '<h1>' . e($room ?? 'Room') . '</h1></div>';
     $html[] = '<p class="stamp"><a class="back" href="index.php">Back to the board</a></p></header>';
+    // Where the room stands now, before the record of how it got there. A reader who
+    // opens this from the board wants the state first and the story second.
+    $nowLine = '';
+    $state = is_array($item) ? (string) ($item['fields']['status']['value'] ?? '') : '';
+    if ($state !== '') {
+        $held = trim((string) ($item['fields']['assignee']['value'] ?? ''));
+        $at = (string) ($item['fields']['status']['updatedAt'] ?? '');
+        $age = board_age($at, $zone, $now);
+        $nowLine = board_state_label($state);
+        if ($held !== '') {
+            $nowLine .= ', ' . $held;
+        }
+        if ($age !== '') {
+            $nowLine .= ', ' . $age;
+        }
+    }
+    if ($nowLine !== '') {
+        $html[] = '<p class="now">Now: ' . e($nowLine) . '.</p>';
+    }
     $html[] = '<p class="quiet"><a class="back" href="history.php?id=' . e($id) . '&amp;only=all">Everything</a> &nbsp; <a class="back" href="history.php?id=' . e($id) . '&amp;only=decisions">Decisions and removals only</a></p>';
 
     if ($error !== null) {
