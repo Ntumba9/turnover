@@ -469,6 +469,25 @@ body {
     cursor: pointer;
 }
 
+/* What yesterday left, above today's list: quiet, because it is a fact rather
+   than a job, with the one thing worth doing about it beside it. */
+.left-over {
+    margin: 0 22px 12px;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--second);
+}
+
+.left-over .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--accent, #17583c);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 .chips.mine {
     margin: 0 22px 10px;
 }

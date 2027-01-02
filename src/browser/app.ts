@@ -1,7 +1,7 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { addDays, shouldFollowToday, todayIso } from '../domain/days.js';
 import { describeRefusal } from '../domain/refusals.js';
-import { duplicateOf, onlyMine, statusCounts } from '../domain/rooms.js';
+import { duplicateOf, onlyMine, statusCounts, unfinishedOn } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
 import { Api, ApiError, joinVisitorSession, type HistoryEntry, type ItemView, type ServerConflict } from './api.js';
@@ -1484,6 +1484,28 @@ class App {
             { class: 'rooms' },
             el('h2', { class: 'section-title' }, heading, el('span', { class: 'count' }, String(items.length))),
         );
+        // A room belongs to its day, so one nobody got to yesterday does not follow
+        // itself forward. The first thing a manager needs in the morning is that it is
+        // still there, which is the one thing a list of today's rooms cannot say.
+        const before = addDays(day, -1);
+        const left = day === todayIso() ? unfinishedOn(this.local.list(), before) : [];
+        if (left.length > 0) {
+            const shown = left.slice(0, 5).map((item) => item.room);
+            const rest = left.length - shown.length;
+            const names = shown.join(', ') + (rest > 0 ? ` and ${rest} more` : '');
+            section.append(
+                el(
+                    'p',
+                    { class: 'left-over' },
+                    `${names} ${left.length === 1 ? 'was' : 'were'} not finished on ${readDate(before)}. `,
+                    el(
+                        'button',
+                        { class: 'link', 'data-focus': 'left-over-day', onclick: () => this.pickDay(before) },
+                        'Show that day',
+                    ),
+                ),
+            );
+        }
         if (owner !== undefined && forDay.length > 0) {
             // A phone that belongs to somebody can leave everybody else's rooms out.
             // With no rooms on the day there is nothing to filter, and two chips

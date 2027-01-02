@@ -1,7 +1,7 @@
 import { urgencyBadge } from '../src/domain/fields.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { duplicateOf, onlyMine, sameRoom, statusCounts } from '../src/domain/rooms.js';
+import { duplicateOf, onlyMine, sameRoom, statusCounts, unfinishedOn } from '../src/domain/rooms.js';
 
 const housekeeping2 = { room: 'Room 2', kind: 'housekeeping' as const, serviceDate: '2026-12-30' };
 
@@ -70,4 +70,21 @@ test('only a maintenance ticket shows its urgency, and only when it is not norma
     assert.equal(urgencyBadge('maintenance', 'normal'), null);
     assert.equal(urgencyBadge('maintenance', undefined), null);
     assert.equal(urgencyBadge('housekeeping', 'urgent'), null, 'a room has no urgency to show');
+});
+
+test('what the day before did not finish is the rooms somebody still has work on', () => {
+    const rooms = [
+        { room: 'Room 11', serviceDate: '2026-12-30', fields: { status: { value: 'dirty' } } },
+        { room: 'Room 6', serviceDate: '2026-12-30', fields: { status: { value: 'cleaning' } } },
+        { room: 'Room 2', serviceDate: '2026-12-30', fields: { status: { value: 'ready' } } },
+        { room: 'Room 3', serviceDate: '2026-12-30', fields: { status: { value: 'inspected' } } },
+        { room: 'Room 4', serviceDate: '2026-12-29', fields: { status: { value: 'dirty' } } },
+        { room: 'Room 5', serviceDate: '2026-12-30', fields: { status: { value: 'open' } } },
+    ];
+    assert.deepEqual(
+        unfinishedOn(rooms, '2026-12-30').map((room) => room.room),
+        ['Room 5', 'Room 6', 'Room 11'],
+        'finished rooms are left out, another day is left out, and the rooms are in door order',
+    );
+    assert.deepEqual(unfinishedOn(rooms, '2026-12-28'), [], 'a day nobody worked says nothing');
 });

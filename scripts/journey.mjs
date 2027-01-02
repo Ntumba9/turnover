@@ -61,6 +61,28 @@ try {
     await page.goto(`${BASE}/?device=housekeeping`, { waitUntil: 'domcontentloaded' });
     await waitFor(page, () => document.querySelectorAll('article.room').length > 0);
 
+    // What yesterday left, which is the first thing anybody asks in the morning.
+    if (!await step('what yesterday left is said today', async () => {
+        await page.evaluate(() => document.querySelector('[data-focus="day-before"]')?.click());
+        await sleep(500);
+        await clickText(page, 'Add a room');
+        await waitFor(page, () => Boolean(document.querySelector('input')));
+        await page.evaluate(() => { const i = document.querySelector('input'); i.focus(); i.value = 'Room 8'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+        await clickText(page, 'Add room');
+        await waitFor(page, () => [...document.querySelectorAll('article.room h3')].some((h) => h.textContent === 'Room 8'));
+        await clickText(page, 'Today');
+        await sleep(600);
+        const said = await page.evaluate(() => document.querySelector('.left-over')?.textContent ?? '');
+        if (!/Room 8 was not finished/.test(said)) throw new Error('today does not say yesterday left Room 8: ' + said.trim());
+        await clickText(page, 'Show that day');
+        await sleep(600);
+        const heading = await page.evaluate(() => document.querySelector('.rooms .section-title')?.textContent ?? '');
+        if (!/Rooms for/.test(heading)) throw new Error('the link did not go to that day');
+        await clickText(page, 'Today');
+        await sleep(500);
+        return 'Room 8';
+    })) failures.push('yesterday');
+
     // Tomorrow's rooms, the way a manager plans them.
     if (!await step('open tomorrow', async () => { await clickText(page, 'Tomorrow'); await waitFor(page, () => /Tomorrow/.test(document.querySelector('.days .day-now')?.textContent ?? document.body.innerText)); })) failures.push('tomorrow');
     if (!await step('add a room for tomorrow', async () => {

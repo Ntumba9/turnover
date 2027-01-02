@@ -61,3 +61,20 @@ export function onlyMine<T extends { fields: { assignee?: { value?: unknown } } 
     if (name === '') return [];
     return items.filter((item) => String(item.fields.assignee?.value ?? '').trim().toLowerCase() === name);
 }
+
+/** The states that mean the room was not finished: somebody still has work on it. */
+const UNFINISHED = new Set(['dirty', 'cleaning', 'open', 'in_progress', 'blocked']);
+
+/**
+ * What the day before did not finish. A room belongs to its day, so one nobody got
+ * to does not follow itself forward; the first thing a manager needs in the morning
+ * is that it is still there. Same rule as the board's, so the two screens agree.
+ */
+export function unfinishedOn<T extends { room: string; serviceDate: string; fields: { status?: { value?: unknown } } }>(
+    items: T[],
+    day: string,
+): T[] {
+    return items
+        .filter((item) => item.serviceDate === day && UNFINISHED.has(String(item.fields.status?.value ?? '')))
+        .sort((left, right) => left.room.localeCompare(right.room, undefined, { numeric: true }));
+}
