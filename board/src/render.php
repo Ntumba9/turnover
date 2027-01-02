@@ -335,11 +335,19 @@ function board_group_rooms(array $items): array
     return [$result, $counts];
 }
 
-function board_summary(array $counts, int $conflicts): string
+function board_summary(array $counts, int $conflicts, int $removed = 0): string
 {
     // A day nobody has put anything on is not a board of nought rooms: it is a
-    // day the property has not started yet, and the line should say so.
+    // day the property has not started yet, and the line should say so. A day whose
+    // rooms were all taken off the list is a different thing, and saying it has no
+    // rooms yet reads as a board that has lost them.
     if ($counts['total'] === 0) {
+        if ($removed > 0) {
+            return $removed === 1
+                ? '1 room has been removed from this day. The way back is under the list.'
+                : $removed . ' rooms have been removed from this day. The way back is under the list.';
+        }
+
         return 'No rooms on this day yet.';
     }
 
@@ -483,7 +491,7 @@ function board_page(
         return implode("\n", $html);
     }
 
-    $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts))) . '</p>';
+    $html[] = '<p class="summary">' . e(board_summary($counts, count($conflicts), count($removed))) . '</p>';
 
     // What the desk just did, said plainly, because a button that changes a room
     // and then says nothing leaves the person wondering whether it took.
@@ -748,6 +756,13 @@ function board_change_line(array $change): string
         case 'photo':
             return $value === null || $value === '' ? 'removed the picture' : 'added a picture';
         case 'record':
+            // A record change is a removal or a room coming back. Saying "removed"
+            // for both made a room that was put back read as gone in the shift list
+            // and in its own record.
+            if (is_array($value) && ($value['deleted'] ?? null) === false) {
+                return 'put the room back';
+            }
+
             return 'removed the room';
         default:
             return 'changed the ' . $field;
@@ -924,7 +939,21 @@ function board_shift_page(
         return implode("\n", $html);
     }
 
-    $html[] = '<p class="summary">' . e(board_shift_summary($counts, $only)) . '</p>';
+    // The counts come from the API keyed by field, and a room coming back is a record
+    // change like a removal. Saying "2 removals" for one removal and one put back is
+    // the kind of number somebody repeats at a handover.
+    $putBacks = 0;
+    foreach ($changes as $change) {
+        if (
+            is_array($change)
+            && (string) ($change['field'] ?? '') === 'record'
+            && is_array($change['value'] ?? null)
+            && ($change['value']['deleted'] ?? null) === false
+        ) {
+            $putBacks++;
+        }
+    }
+    $html[] = '<p class="summary">' . e(board_shift_summary($counts, $only, $putBacks)) . '</p>';
     $html[] = '<ul class="timeline">';
     foreach ($changes as $change) {
         if (!is_array($change)) {
@@ -952,15 +981,20 @@ function board_shift_page(
     return implode("\n", $html);
 }
 
-function board_shift_summary(array $counts, string $only): string
+function board_shift_summary(array $counts, string $only, int $putBacks = 0): string
 {
     $total = array_sum($counts);
     $parts = [sprintf('%d %s', $total, $total === 1 ? 'change' : 'changes')];
     if (($counts['status'] ?? 0) > 0) {
         $parts[] = sprintf('%d status %s', $counts['status'], $counts['status'] === 1 ? 'move' : 'moves');
     }
-    if (($counts['record'] ?? 0) > 0) {
-        $parts[] = sprintf('%d %s', $counts['record'], $counts['record'] === 1 ? 'removal' : 'removals');
+    // A room put back is a record change too, and it is not a removal.
+    $removals = max(0, (int) ($counts['record'] ?? 0) - $putBacks);
+    if ($removals > 0) {
+        $parts[] = sprintf('%d %s', $removals, $removals === 1 ? 'removal' : 'removals');
+    }
+    if ($putBacks > 0) {
+        $parts[] = sprintf('%d %s', $putBacks, $putBacks === 1 ? 'room put back' : 'rooms put back');
     }
     if ($only === 'decisions') {
         $parts[] = 'Decisions only';

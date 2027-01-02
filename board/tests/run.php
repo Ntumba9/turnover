@@ -166,6 +166,11 @@ check('a decision settled the room way says the value still stands', $settledThe
 $settledStatus = board_change_line(['field' => 'status', 'value' => 'ready', 'actor' => 'Front desk', 'reason' => 'took']);
 check('a settled status says so without quoting a value', contains($settledStatus, 'settled the status'));
 check('an ordinary write still reads as a write', board_change_line(['field' => 'note', 'value' => 'x', 'reason' => 'edit']) === 'wrote a note');
+check('a room removed reads as a removal', board_change_line(['field' => 'record', 'value' => ['deleted' => true, 'room' => 'Room 6'], 'reason' => 'edit']) === 'removed the room');
+check('a room put back does not read as a removal', board_change_line(['field' => 'record', 'value' => ['deleted' => false, 'room' => 'Room 6'], 'reason' => 'edit']) === 'put the room back');
+check('a shift with one removal and one put back does not say two removals', board_shift_summary(['record' => 2, 'status' => 1], 'all', 1) === '3 changes. 1 status move. 1 removal. 1 room put back.');
+check('a shift with only removals still says removals', board_shift_summary(['record' => 2], 'all') === '2 changes. 2 removals.');
+check('two rooms put back are counted in the plural', board_shift_summary(['record' => 3], 'all', 2) === '3 changes. 1 removal. 2 rooms put back.');
 check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
 check('an empty day names the day rather than a window of hours', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30'), 'Nothing changed on 30 December.'));
 $dayPage = board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30');
@@ -558,6 +563,21 @@ check('another day shows its own removal', contains(board_page($removedState, $c
 check('a board with no removals carries no section', !contains($page, 'class="removed"'));
 check('a board from before the API answered this draws without the section', !contains(board_page(['items' => [room('a', 'Room 1', 'ready', 'Nomsa')], 'conflicts' => []], $config, $zone, null, null, '2026-12-24'), 'class="removed"'));
 check('the section counts what it lists', contains($removedPage, '<h2>Removed<span>1</span></h2>'));
+$onlyRemoved = $removedState;
+$onlyRemoved['items'] = [];
+check('a day whose only room was removed says so, not that it has no rooms yet', contains(board_page($onlyRemoved, $config, $zone, null, null, '2026-12-24', null, 'a1b2c3'), '1 room has been removed from this day'));
+check('a day with nothing on it at all still says it has not started', contains($emptyDay, 'No rooms on this day yet.'));
+$twoRemoved = $removedState;
+$twoRemoved['removed'][] = [
+    'id' => '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a03',
+    'kind' => 'maintenance',
+    'room' => 'Room 8',
+    'serviceDate' => '2026-12-24',
+    'removedAt' => '2026-12-24T07:20:00.000Z',
+    'actor' => 'Thabo',
+];
+$twoRemoved['items'] = [];
+check('two removals are counted in the plural', contains(board_page($twoRemoved, $config, $zone, null, null, '2026-12-24', null, 'a1b2c3'), '2 rooms have been removed from this day'));
 check('a removed room is not offered a way back without the form value', !contains(board_page($removedState, $config, $zone, null, null, '2026-12-24'), 'Put it back'));
 check('a room that was put back says so', contains(board_flash('restored'), 'put back'));
 check('a room the server would not put back says so', contains(board_flash('restore-refused'), 'would not put that room back'));
