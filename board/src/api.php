@@ -362,3 +362,80 @@ function board_token(string $cacheDir): string
 
     return $token;
 }
+
+/**
+ * A room the desk knows about but no phone has been told: tomorrow's booking, a
+ * unit that has just come back into use. It goes through the same sync route the
+ * phones use, so the record says who put it there and every phone picks it up on
+ * its next pull.
+ *
+ * The answer is a code, like the decision route, and for the same reason: the page
+ * it lands on says the words.
+ */
+function board_create_room(
+    string $base,
+    float $timeout,
+    string $room,
+    string $day,
+    string $actor,
+    string $deviceId,
+): string {
+    $name = trim($room);
+    if ($name === '' || mb_strlen($name) > 24 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) !== 1) {
+        return 'stale';
+    }
+    $handle = curl_init(rtrim($base, '/') . '/sync');
+    if ($handle === false) {
+        return 'down';
+    }
+    $payload = json_encode([
+        'deviceId' => $deviceId,
+        'actor' => $actor,
+        'cursor' => 0,
+        'ops' => [[
+            'type' => 'create',
+            'opId' => board_uuid(),
+            'itemId' => board_uuid(),
+            'kind' => 'housekeeping',
+            'room' => $name,
+            'serviceDate' => $day,
+            'fields' => ['status' => 'dirty'],
+            'clientTs' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ]],
+    ]);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload === false ? '{}' : $payload,
+        CURLOPT_TIMEOUT_MS => (int) round($timeout * 1000),
+        CURLOPT_CONNECTTIMEOUT_MS => (int) round(min($timeout, 3.0) * 1000),
+        CURLOPT_HTTPHEADER => ['content-type: application/json', 'accept: application/json'],
+    ]);
+    $body = curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+    curl_close($handle);
+
+    if ($body === false || $status !== 200) {
+        return 'down';
+    }
+    $answer = json_decode((string) $body, true);
+    $result = is_array($answer) && isset($answer['results'][0]) && is_array($answer['results'][0])
+        ? $answer['results'][0]
+        : [];
+    if (($result['status'] ?? '') === 'applied') {
+        return 'created';
+    }
+    $reason = (string) ($result['reason'] ?? '');
+
+    return str_contains($reason, 'already on the list') ? 'duplicate' : 'refused';
+}
+
+/** A uuid made here, for the two the create route needs. */
+function board_uuid(): string
+{
+    $bytes = random_bytes(16);
+    $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+    $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+}

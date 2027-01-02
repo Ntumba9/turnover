@@ -32,6 +32,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $said = 'stale';
     $given = isset($_POST['token']) ? (string) $_POST['token'] : '';
     if ($token !== '' && hash_equals($token, $given)) {
+        if ((string) ($_POST['action'] ?? '') === 'add-room') {
+            $room = trim((string) ($_POST['room'] ?? ''));
+            $said = $room === '' ? 'empty-name' : board_create_room(
+                (string) $config['api'],
+                (float) $config['timeout'],
+                $room,
+                $day,
+                (string) ($config['desk'] ?? 'Front desk'),
+                'board',
+            );
+            header('location: index.php?' . http_build_query(['day' => $day, 'said' => $said]), true, 303);
+            exit;
+        }
         $said = board_resolve(
             (string) $config['api'],
             (float) $config['timeout'],

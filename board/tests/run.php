@@ -92,6 +92,10 @@ check('says both values in the conflict', contains($page, 'Late checkout') && co
 check('reloads itself', contains($page, 'http-equiv="refresh"'));
 check('offers a date to jump to, for a day past tomorrow', contains($page, 'type="date" name="day" value="2026-12-24"'));
 check('and the jump asks the board itself rather than a script', contains($page, '<form class="jump" method="get" action="index.php">'));
+$withToken = board_page($state, $config, $zone, null, null, '2026-12-24', null, 'a1b2c3');
+check('the desk can add a room for the day it is on', contains($withToken, 'name="room"') && contains($withToken, 'value="add-room"'));
+check('and that form carries the day and the value that says it came from here', contains($withToken, 'name="day" value="2026-12-24"') && contains($withToken, 'name="token" value="a1b2c3"'));
+check('a board that cannot write a token offers no room form', !contains($page, 'name="room"'));
 check('asks for the stylesheet it ships with', contains($page, 'styles.css'));
 
 echo "\norder and escaping\n";
@@ -493,6 +497,19 @@ check('a page with nothing to say carries no line', !contains($page, 'class="sai
 
 $hostileSaid = board_page($state, $config, $zone, null, null, '2026-12-24', '<script>alert(1)</script>', 'a1b2c3');
 check('a line passed in from outside cannot inject markup', !contains($hostileSaid, '<script>alert(1)</script>'));
+
+echo "\nthe board's other write\n";
+check('a room with no name never reaches the API', board_create_room('http://127.0.0.1:9', 0.2, '   ', '2026-12-24', 'Front desk', 'board') === 'stale');
+check('a room with a name longer than a door sign is refused here', board_create_room('http://127.0.0.1:9', 0.2, str_repeat('x', 25), '2026-12-24', 'Front desk', 'board') === 'stale');
+check('a day that is not a day is refused here', board_create_room('http://127.0.0.1:9', 0.2, 'Room 12', 'tomorrow', 'Front desk', 'board') === 'stale');
+check('a server that is not there is said to be down', board_create_room('http://127.0.0.1:9', 0.2, 'Room 12', '2026-12-24', 'Front desk', 'board') === 'down');
+$uuid = board_uuid();
+check('the ids it makes are uuids the API will take', preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $uuid) === 1);
+check('and no two are the same', $uuid !== board_uuid());
+check('a room that was added says so', contains(board_flash('created'), 'Room added'));
+check('a room already on the list says so', contains(board_flash('duplicate'), 'already on the list'));
+check('a room the server would not take says so', contains(board_flash('refused'), 'would not take'));
+check('a room with no name says so', contains(board_flash('empty-name'), 'needs a name'));
 
 echo "\nthe board's one write\n";
 check('a decision id that is not a uuid never reaches the API', board_resolve('http://127.0.0.1:9', 0.2, 'c1', 'mine', 'Front desk', 'board') === 'stale');

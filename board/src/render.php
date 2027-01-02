@@ -372,6 +372,10 @@ function board_flash(string $code): string
         'illegal' => 'The rules for this room do not allow that change, so nothing was settled.',
         'down' => 'The server did not answer, so nothing was settled.',
         'stale' => 'This page was out of date, so nothing was settled. Try again from the board.',
+        'created' => 'Room added. It is on the phones at their next sync.',
+        'duplicate' => 'That room is already on the list for this day.',
+        'refused' => 'The server would not take that room. Give it a name it can hold.',
+        'empty-name' => 'A room needs a name.',
         default => '',
     };
 }
@@ -515,6 +519,18 @@ function board_page(
     $html[] = '<input id="jump-day" type="date" name="day" value="' . e($day) . '" required>';
     $html[] = '<button type="submit">Show</button>';
     $html[] = '</form>';
+
+    // The desk is where a booking arrives, so the desk adds the room. It goes in
+    // through the same route a phone uses, which is why the phones see it at all.
+    if ($token !== '') {
+        $html[] = '<form class="jump add-room" method="post" action="index.php">';
+        $html[] = '<label for="new-room">Add a room for ' . e(board_day_label($day)) . '</label>';
+        $html[] = '<input id="new-room" type="text" name="room" placeholder="Room 12" maxlength="24" required>';
+        $html[] = '<input type="hidden" name="day" value="' . e($day) . '">';
+        $html[] = '<input type="hidden" name="token" value="' . e($token) . '">';
+        $html[] = '<button type="submit" name="action" value="add-room">Add room</button>';
+        $html[] = '</form>';
+    }
 
     // What the day before did not finish. A room nobody got to is the first thing
     // a manager needs to know in the morning, and it is not on this day's list.

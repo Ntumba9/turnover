@@ -482,6 +482,12 @@ body {
     border-color: var(--ink);
 }
 
+/* The room the desk is adding sits beside the date, quiet enough that nobody
+   mistakes the wall for a form. */
+.add-room input[type="text"] {
+    width: 160px;
+}
+
 /* The day the board is showing, between the day before it and the day after. The
    two neighbours are links; this one is where you are, so it carries the weight. */
 .days .day-now {
