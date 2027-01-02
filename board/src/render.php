@@ -804,7 +804,11 @@ function board_shift_page(
     $changes = is_array($shift['changes'] ?? null) ? $shift['changes'] : [];
     $counts = is_array($shift['counts'] ?? null) ? $shift['counts'] : [];
     if ($changes === []) {
-        $html[] = '<p class="quiet">Nothing changed in the last ' . (int) $hours . ' hours.</p>';
+        // A day is a day, not a window of hours: "nothing changed in the last 24
+        // hours" on the page for 30 December reads as a page about now.
+        $html[] = '<p class="quiet">' . ($day === null
+            ? 'Nothing changed in the last ' . (int) $hours . ' hours.'
+            : 'Nothing changed on ' . e($dayName) . '.') . '</p>';
         $lastChangeAt = isset($shift['lastChangeAt']) ? (string) $shift['lastChangeAt'] : '';
         if ($lastChangeAt !== '') {
             try {
