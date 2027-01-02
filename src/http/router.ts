@@ -227,7 +227,7 @@ export async function handleRequest(
         if (resolution !== 'mine' && resolution !== 'theirs') throw new HttpError(400, 'resolution must be mine or theirs');
         if (typeof actor !== 'string' || actor.length === 0) throw new HttpError(400, 'actor is required');
         if (typeof deviceId !== 'string' || deviceId.length === 0) throw new HttpError(400, 'deviceId is required');
-        const outcome = await resolveConflict(db, { conflictId: resolve[1]!, resolution, actor, deviceId });
+        const outcome = await resolveConflict(db, { conflictId: resolve[1]!, resolution, actor, deviceId, session });
         if (outcome.status === 'not_found') throw new HttpError(404, 'no such conflict');
         if (outcome.status === 'moved') throw new HttpError(409, 'the field changed again; reload before resolving');
         if (outcome.status === 'illegal') throw new HttpError(409, outcome.reason);

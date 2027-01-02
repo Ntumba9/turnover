@@ -164,6 +164,7 @@ test('resolving a conflict with my value writes it and closes the conflict', asy
         resolution: 'mine',
         actor: 'Front desk',
         deviceId: 'phone-front-desk',
+        session: 'shared',
     });
     assert.equal(outcome.status, 'resolved');
 
@@ -209,6 +210,7 @@ test('a resolution is refused if the field moved again after the conflict', asyn
         resolution: 'mine',
         actor: 'Front desk',
         deviceId: 'phone-front-desk',
+        session: 'shared',
     });
     assert.equal(outcome.status, 'moved');
     assert.equal((await listConflicts(db)).length, 1);

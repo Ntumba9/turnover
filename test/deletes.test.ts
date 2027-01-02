@@ -105,6 +105,7 @@ test('removing anyway takes the room and closes every decision that was open on 
         resolution: 'mine',
         actor: 'Thabo',
         deviceId: 'phone-front-desk',
+        session: 'shared',
     });
     assert.equal(decided.status, 'resolved');
     assert.equal(await getItem(db, itemId), null);
@@ -126,7 +127,7 @@ test('keeping the room closes the delete and leaves the room alone', async () =>
     });
     const conflictId = (removed.results[0] as { conflictId: string }).conflictId;
 
-    const decided = await resolveConflict(db, { conflictId, resolution: 'theirs', actor: 'Thabo', deviceId: 'phone-front-desk' });
+    const decided = await resolveConflict(db, { conflictId, resolution: 'theirs', actor: 'Thabo', deviceId: 'phone-front-desk', session: 'shared' });
     assert.equal(decided.status, 'resolved');
     const item = await getItem(db, itemId);
     assert.equal(item?.fields.status?.value, 'cleaning');
@@ -149,12 +150,12 @@ test('the decision is refused when the room moved again after the card was drawn
 
     // The room moves again while the card is on screen.
     await applyBatch(db, { deviceId: 'phone-housekeeping', actor: 'Nomsa', ops: [setField(itemId, 'note', 'Wet floor, towels out', 2)] });
-    const decided = await resolveConflict(db, { conflictId, resolution: 'mine', actor: 'Thabo', deviceId: 'phone-front-desk' });
+    const decided = await resolveConflict(db, { conflictId, resolution: 'mine', actor: 'Thabo', deviceId: 'phone-front-desk', session: 'shared' });
     assert.equal(decided.status, 'moved');
     assert.notEqual(await getItem(db, itemId), null, 'the room is still there');
 
     // The card was refreshed, so the same decision now goes through.
-    const again = await resolveConflict(db, { conflictId, resolution: 'mine', actor: 'Thabo', deviceId: 'phone-front-desk' });
+    const again = await resolveConflict(db, { conflictId, resolution: 'mine', actor: 'Thabo', deviceId: 'phone-front-desk', session: 'shared' });
     assert.equal(again.status, 'resolved');
     assert.equal(await getItem(db, itemId), null);
 

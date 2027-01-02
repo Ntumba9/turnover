@@ -209,13 +209,16 @@ export type ResolveOutcome =
  */
 export async function resolveConflict(
     db: Db,
-    args: { conflictId: string; resolution: 'mine' | 'theirs'; actor: string; deviceId: string },
+    args: { conflictId: string; resolution: 'mine' | 'theirs'; actor: string; deviceId: string; session: string },
 ): Promise<ResolveOutcome> {
     return db.transaction(async (tx) => {
+        // Scoped to the caller's set of rooms. An id is a name, not a key: on the
+        // public demo every visitor's rooms carry their own conflicts, and a
+        // visitor who held another's id would otherwise be able to settle it.
         const found = await tx.query<ConflictRow & { op_id: string; session_id: string }>(
             `SELECT id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution, op_id, session_id
-             FROM conflict WHERE id = $1 FOR UPDATE`,
-            [args.conflictId],
+             FROM conflict WHERE id = $1 AND session_id = $2 FOR UPDATE`,
+            [args.conflictId, args.session],
         );
         const conflict = found.rows[0];
         if (!conflict) return { status: 'not_found' };
