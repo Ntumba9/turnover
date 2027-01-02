@@ -146,6 +146,7 @@ check('the shift page lists what changed, with the room', contains($shiftPage, '
 check('it says how much happened', contains($shiftPage, '2 changes. 1 status move. 1 removal.'));
 check('a removal is on the shift too', contains($shiftPage, 'Thabo removed the room'));
 check('a room on the shift links to its record', contains($shiftPage, 'history.php?id=a'));
+check('the room and the sentence about it are set apart', contains($shiftPage, 'class="back subject"'));
 check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
 check('an empty day names the day rather than a window of hours', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30'), 'Nothing changed on 30 December.'));
 $dayPage = board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30');

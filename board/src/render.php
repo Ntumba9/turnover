@@ -832,7 +832,10 @@ function board_shift_page(
             continue;
         }
         $html[] = '<li><span class="when">' . e(board_clock((string) ($change['at'] ?? ''), $zone)) . '</span>';
-        $html[] = '<span class="what"><a class="back" href="history.php?id=' . e((string) ($change['itemId'] ?? '')) . '">' . e((string) ($change['room'] ?? 'A room')) . '</a> ';
+        // The room is the subject of the line and the sentence says what happened to
+        // it. With only a space between them "Room 3 Nomsa moved the status" reads as
+        // one run-on sentence about a room called "Room 3 Nomsa".
+        $html[] = '<span class="what"><a class="back subject" href="history.php?id=' . e((string) ($change['itemId'] ?? '')) . '">' . e((string) ($change['room'] ?? 'A room')) . '</a> ';
         $html[] = e((string) ($change['actor'] ?? 'somebody')) . ' ' . e(board_change_line($change)) . '</span></li>';
     }
     $html[] = '</ul>';

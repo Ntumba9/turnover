@@ -401,6 +401,13 @@ body {
     font-size: 15px;
 }
 
+/* Where the room ends and the sentence about it begins. */
+.timeline .what .subject::after {
+    content: " \00b7";
+    color: var(--second);
+    font-weight: 400;
+}
+
 .back {
     color: var(--accent);
     text-decoration: none;
