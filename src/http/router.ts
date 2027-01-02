@@ -148,9 +148,11 @@ export async function handleRequest(
     if (method === 'GET' && history) {
         // A removed room keeps its record: the row is still there, marked, and the
         // question "what happened to Room 6" is asked after it is gone.
+        // The id alone is not enough: a public demo gives every visitor their own set
+        // of rooms, and a history read by id would answer with another visitor's room.
         const item = await db.query<{ id: string; room: string; kind: string; service_date: Date | string }>(
-            'SELECT id, room, kind, service_date FROM work_item WHERE id = $1',
-            [history[1]],
+            'SELECT id, room, kind, service_date FROM work_item WHERE id = $1 AND session_id = $2',
+            [history[1], session],
         );
         if (item.rows.length === 0) throw new HttpError(404, 'no such item');
         const anchor = item.rows[0]!;
@@ -179,6 +181,7 @@ export async function handleRequest(
             `SELECT c.seq, c.field, c.value, c.actor, c.device_id, c.at, c.reason FROM change c
              JOIN work_item i ON i.id = c.item_id
              WHERE (c.item_id = $1 OR (i.room = $5 AND i.kind = $6 AND i.service_date = $7))
+               AND i.session_id = $9
                AND ($2::bigint IS NULL OR c.seq < $2)
                AND ($4::text[] IS NULL OR c.field = ANY($4::text[]))
                AND (NOT $8::boolean OR c.field = 'record' OR c.reason <> 'edit')
@@ -194,6 +197,7 @@ export async function handleRequest(
                     ? anchor.service_date.toISOString().slice(0, 10)
                     : String(anchor.service_date).slice(0, 10),
                 decisions,
+                session,
             ],
         );
         const hasMore = rows.rows.length > limit;

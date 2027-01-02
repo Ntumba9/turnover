@@ -231,3 +231,49 @@ test("a visitor cannot settle a decision in another visitor's rooms", async (t) 
     });
     assert.equal(own.status, 200);
 });
+
+test('a room\'s record belongs to the visitor whose set it is, even with the same room and day', async (t) => {
+    const db = await freshDb();
+    const call = publicDemo(db);
+    t.after(async () => {
+        await db.close();
+    });
+
+    const post = (headers: Record<string, string>, body: unknown) =>
+        call('/sync', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    const make = async (headers: Record<string, string>, room: string) => {
+        const itemId = crypto.randomUUID();
+        const created = await post(headers, {
+            deviceId: 'phone-front-desk',
+            actor: 'Front desk',
+            ops: [{ type: 'create', opId: crypto.randomUUID(), itemId, kind: 'housekeeping', room, serviceDate: '2027-01-02', fields: { status: 'dirty' } }],
+        });
+        assert.equal(created.status, 200);
+        return itemId;
+    };
+
+    const alphaRoom = await make(ALPHA, 'Room 9');
+    const betaRoom = await make(BETA, 'Room 9');
+    await post(BETA, {
+        deviceId: 'phone-front-desk',
+        actor: 'A visitor in another browser',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: betaRoom, field: 'note', value: 'Beta wrote this', baseRev: 0 }],
+    });
+
+    const alphaHistory = await call(`/items/${alphaRoom}/history`, { headers: ALPHA });
+    assert.equal(alphaHistory.status, 200);
+    const alphaText = JSON.stringify(await alphaHistory.json());
+    assert.ok(!alphaText.includes('Beta wrote this'), 'one visitor cannot read another visitor\'s note');
+    assert.ok(!alphaText.includes('A visitor in another browser'));
+
+    const betaHistory = await call(`/items/${betaRoom}/history`, { headers: BETA });
+    const betaText = JSON.stringify(await betaHistory.json());
+    assert.ok(betaText.includes('Beta wrote this'), 'the visitor who wrote it still sees it');
+
+    // And a room id from another visitor's set is not a room here at all.
+    const peek = await call(`/items/${betaRoom}/history`, { headers: ALPHA });
+    assert.equal(peek.status, 404);
+    const peekItem = await call(`/items/${betaRoom}`, { headers: ALPHA });
+    assert.equal(peekItem.status, 404);
+});
