@@ -94,6 +94,18 @@ It cuts the signal on both phones, writes a note on the same room from each, and
 
 The board's picture is not from that script, because the board is PHP and the script drives the app: start `npm run demo`, start the board against it with `TURNOVER_API=http://localhost:4000 php -S 127.0.0.1:8080 -t board`, settle a decision with one of its own buttons, and take the page.
 
+#### Checking it still works
+
+The unit tests hold the engine. They do not open a browser, so there is one script that walks through a day's work on a phone against a running demo and prints a line per step: plan tomorrow, add a room, assign it, report a problem, put a picture on it, wait for the queue to drain, remove the room and put it back, and then ask the board whether tomorrow's page has it.
+
+```bash
+npm run demo                                            # in one terminal
+TURNOVER_API=http://localhost:4000 php -S 127.0.0.1:8080 -t board   # in another
+PHOTO=/path/to/a.jpg node scripts/journey.mjs           # in a third
+```
+
+Every step prints `ok` or `FAIL`, and it exits non-zero if any of them failed. `PHOTO` is optional and the picture steps are skipped without it; `BASE` and `BOARD` point at other ports, `CHROME` at another browser.
+
 ## The two tab demo
 
 1. Open `http://localhost:4000` and use the two buttons: one tab for the housekeeping phone, one for the front desk.
