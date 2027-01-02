@@ -362,3 +362,54 @@ test('a room removed and put back is one room, not two on the day', async () => 
 
     await db.close();
 });
+
+test('a removal that only raced this phone\'s own later write is taken, not held', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [createItem(itemId, { status: 'dirty', note: '' })] });
+    // The phone wrote again and the answer had not come back when the removal was queued.
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [setField(itemId, 'note', 'Wet floor', 1)] });
+    const removed = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [deleteOp(itemId, { status: 1, note: 1 })],
+    });
+    assert.equal(removed.results[0]?.status, 'deleted', 'one phone cannot disagree with itself');
+    assert.equal(await getItem(db, itemId), null);
+
+    await db.close();
+});
+
+test('a removal that raced another phone\'s write is still a decision', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [createItem(itemId, { status: 'dirty', note: '' })] });
+    await applyBatch(db, { deviceId: 'phone-housekeeping', actor: 'Nomsa', ops: [setField(itemId, 'note', 'Wet floor', 1)] });
+    const removed = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [deleteOp(itemId, { status: 1, note: 1 })],
+    });
+    assert.equal(removed.results[0]?.status, 'conflict', 'the other phone\'s note is still somebody\'s work');
+    assert.notEqual(await getItem(db, itemId), null);
+
+    await db.close();
+});
+
+test('a write that only raced its own phone is applied on top instead of becoming a decision', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [createItem(itemId, { status: 'dirty', note: '' })] });
+    await applyBatch(db, { deviceId: 'phone-front-desk', actor: 'Thabo', ops: [setField(itemId, 'note', 'Wet floor', 1)] });
+    const second = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [setField(itemId, 'note', 'Wet floor, towels out', 1)],
+    });
+    assert.equal(second.results[0]?.status, 'applied');
+    const item = await getItem(db, itemId);
+    assert.equal(item?.fields.note?.value, 'Wet floor, towels out');
+    assert.equal(item?.fields.note?.rev, 3, 'the second write is the third version of the note');
+
+    await db.close();
+});

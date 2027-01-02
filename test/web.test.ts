@@ -70,13 +70,16 @@ test('a reset puts the same rooms back and clears the decisions', async () => {
     const db = await freshDb();
     await seedDemo(db);
     const room = DEMO_ITEMS[3]!.id;
+    // Two phones on the same note: that is a decision, which a reset has to clear.
     await applyBatch(db, {
         deviceId: 'phone-housekeeping',
         actor: 'Nomsa',
-        ops: [
-            { type: 'set', opId: crypto.randomUUID(), itemId: room, field: 'note', value: 'scribbled', baseRev: 1 },
-            { type: 'set', opId: crypto.randomUUID(), itemId: room, field: 'note', value: 'scribbled again', baseRev: 1 },
-        ],
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: room, field: 'note', value: 'scribbled', baseRev: 1 }],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId: room, field: 'note', value: 'scribbled again', baseRev: 1 }],
     });
     assert.equal(await count(db, 'conflict'), 1);
 

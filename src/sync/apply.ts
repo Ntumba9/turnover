@@ -220,12 +220,17 @@ async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
     }
 
     if (row.rev !== op.baseRev) {
-        return recordConflict(tx, op, who, {
-            theirs: row.value,
-            theirsRev: row.rev,
-            theirsActor: row.actor,
-            theirsAt: new Date(row.updated_at).toISOString(),
-        });
+        // The same phone writing twice before the first answer came back is its own
+        // ordering, not a disagreement: the write goes on top rather than asking a
+        // person to choose between two values only one of them wrote.
+        if (!(op.baseRev <= row.rev && (await onlyThisDevice(tx, op.itemId, op.field, op.baseRev, who.deviceId)))) {
+            return recordConflict(tx, op, who, {
+                theirs: row.value,
+                theirsRev: row.rev,
+                theirsActor: row.actor,
+                theirsAt: new Date(row.updated_at).toISOString(),
+            });
+        }
     }
 
     if (op.field === 'status' && !canTransition(kind, String(row.value), String(op.value))) {
@@ -245,6 +250,20 @@ async function applySet(tx: Db, op: SetOp, who: Who): Promise<OpResult> {
     );
     await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [op.itemId]);
     return { opId: op.opId, status: 'applied', itemId: op.itemId, revs: { [op.field]: rev }, seq: Number(change.rows[0]?.seq ?? 0) };
+}
+
+/**
+ * Every change to one field since the version the phone was looking at came from
+ * that same phone. A phone cannot disagree with itself, so a write that only raced
+ * its own earlier write is applied instead of becoming a decision for a person.
+ */
+async function onlyThisDevice(tx: Db, itemId: string, field: string, base: number, deviceId: string): Promise<boolean> {
+    const others = await tx.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM change
+         WHERE item_id = $1 AND field = $2 AND rev > $3 AND device_id <> $4`,
+        [itemId, field, base, deviceId],
+    );
+    return Number(others.rows[0]?.n ?? 0) === 0;
 }
 
 interface MovedField {
@@ -274,9 +293,14 @@ async function applyDelete(tx: Db, op: DeleteOp, who: Who): Promise<OpResult> {
     );
     const moved: MovedField[] = [];
     for (const row of current.rows) {
-        if (row.rev !== (op.base[row.field] ?? 0)) {
-            moved.push({ field: row.field, rev: row.rev, actor: row.actor, at: new Date(row.updated_at).toISOString() });
-        }
+        const base = op.base[row.field] ?? 0;
+        if (row.rev === base) continue;
+        // A phone racing its own writes on a slow connection is not two people
+        // disagreeing: a room added, assigned and then removed in a few seconds can
+        // reach the server with a base older than the phone's own later write. Only a
+        // change from another device makes this a decision for a person.
+        if (base <= row.rev && (await onlyThisDevice(tx, op.itemId, row.field, base, who.deviceId))) continue;
+        moved.push({ field: row.field, rev: row.rev, actor: row.actor, at: new Date(row.updated_at).toISOString() });
     }
     if (moved.length > 0) return recordDeleteConflict(tx, op, who, moved);
 
