@@ -197,6 +197,8 @@ class App {
     private removedStore!: IdbRemovedStore;
     /** Who is holding this phone, which is not always the person it was set up for. */
     private holder = '';
+    /** Who works here, when the lodge has told the server. Empty means the built-in three. */
+    private staff: string[] = [];
     private backgroundFlush: ServiceWorkerRegistration | null = null;
     private historyOnly: 'all' | 'decisions' = 'all';
     private day: string | null = null;
@@ -217,6 +219,14 @@ class App {
 
     async start(): Promise<void> {
         await joinVisitorSession(this.api);
+        // A lodge's own people, when it has set them. Until then the three the app
+        // ships with, so a demo has names on it without anybody configuring anything.
+        try {
+            const health = await this.api.health();
+            if (Array.isArray(health.staff) && health.staff.length > 0) this.staff = health.staff;
+        } catch {
+            // No answer yet: the phone works from its own copy and its own names.
+        }
         this.db = await DeviceDb.open(`turnover-${this.device.id}`);
         // What the service worker needs to send this phone's queue with the app closed.
         await this.db.put('meta', { id: this.device.id, actor: this.device.actor }, 'device');
@@ -229,7 +239,10 @@ class App {
         this.removedStore = new IdbRemovedStore(this.db);
         await this.loadRemoved();
         const held = await this.db.get<string>('meta', 'holder');
-        this.holder = typeof held === 'string' && held !== '' ? held : this.device.actor;
+        const remembered = typeof held === 'string' && held !== '' ? held : (this.staff[0] ?? this.device.actor);
+        // A name remembered from before the lodge set its own list is not a person
+        // here any more, so the phone goes back to the first of the real ones.
+        this.holder = this.staff.length > 0 && !this.staff.includes(remembered) ? this.staff[0]! : remembered;
         this.outbox.setActor(this.holder);
         this.photos = new PhotoQueue(new IdbPhotoStore(this.db), this.api, {
             deviceId: this.device.id,
@@ -1246,7 +1259,7 @@ class App {
 
     /** A shared phone: whoever is holding it says so, and the record follows. */
     private holderbar(): HTMLElement {
-        const people = [this.device.actor, ...this.device.people.filter((person) => person !== this.device.actor)];
+        const people = this.people();
         return el(
             'div',
             { class: 'holder' },
@@ -1261,6 +1274,12 @@ class App {
                 ...people.map((person) => el('option', { value: person, selected: person === this.holder }, person)),
             ),
         );
+    }
+
+    /** The names this phone offers: the lodge's own when it has them. */
+    private people(): string[] {
+        if (this.staff.length > 0) return this.staff;
+        return [this.device.actor, ...this.device.people.filter((person) => person !== this.device.actor)];
     }
 
     private async holdAs(person: string): Promise<void> {
@@ -1657,7 +1676,9 @@ class App {
                     onchange: (event: Event) => void this.setAssignee(item, (event.target as HTMLSelectElement).value),
                 },
                 el('option', { value: '', selected: assignee === '' }, 'Unassigned'),
-                ...this.device.people.map((person) => el('option', { value: person, selected: assignee === person }, person)),
+                ...(this.staff.length > 0 ? this.staff : this.device.people).map((person) =>
+                    el('option', { value: person, selected: assignee === person }, person),
+                ),
             ),
         );
 

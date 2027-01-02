@@ -30,7 +30,7 @@ test('the deployed handler serves the app and the API from the same router', asy
     assert.match(css.headers.get('content-type') ?? '', /text\/css/);
 
     const health = await fetch(new Request('https://turnover.test/health'));
-    assert.deepEqual(await health.json(), { ok: true, demo: false, publicDemo: false });
+    assert.deepEqual(await health.json(), { ok: true, demo: false, publicDemo: false, staff: [] });
 
     const missing = await fetch(new Request('https://turnover.test/nope'));
     assert.equal(missing.status, 404);

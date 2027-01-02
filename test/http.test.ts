@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createFetchHandler } from '../src/http/handler.js';
 import { startServer } from '../src/server.js';
 import { freshDb } from './helpers.js';
 
@@ -112,4 +113,26 @@ test('the room list can be asked for a window of days', async (t) => {
     assert.equal(bad.status, 400);
     const backwards = await fetch(`${server.url}/items?from=2026-12-31&to=2026-12-30`);
     assert.equal(backwards.status, 400);
+});
+
+test('the phones are told who works here when the lodge says so', async (t) => {
+    const db = await freshDb();
+    const previous = process.env.TURNOVER_STAFF;
+    t.after(async () => {
+        if (previous === undefined) delete process.env.TURNOVER_STAFF;
+        else process.env.TURNOVER_STAFF = previous;
+        await db.close();
+    });
+    const call = createFetchHandler({ db, demo: false });
+
+    const plain = (await (await call(new Request('https://turnover.test/health'))).json()) as { staff: string[] };
+    assert.deepEqual(plain.staff, [], 'unset: the app keeps its own three names');
+
+    process.env.TURNOVER_STAFF = ' Ayanda ,, Thandi , Sipho ';
+    const named = (await (await call(new Request('https://turnover.test/health'))).json()) as { staff: string[] };
+    assert.deepEqual(named.staff, ['Ayanda', 'Thandi', 'Sipho'], 'trimmed, empty ones dropped, in the order given');
+
+    process.env.TURNOVER_STAFF = Array.from({ length: 20 }, (_, index) => `P${index}`).join(',');
+    const many = (await (await call(new Request('https://turnover.test/health'))).json()) as { staff: string[] };
+    assert.equal(many.staff.length, 12, 'a phone menu, not a staff list for the whole chain');
 });

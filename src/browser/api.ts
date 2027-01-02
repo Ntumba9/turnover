@@ -185,8 +185,8 @@ export class Api {
         });
     }
 
-    health(): Promise<{ ok: boolean; demo?: boolean; publicDemo?: boolean }> {
-        return this.call<{ ok: boolean; demo?: boolean; publicDemo?: boolean }>('/health');
+    health(): Promise<{ ok: boolean; demo?: boolean; publicDemo?: boolean; staff?: string[] }> {
+        return this.call<{ ok: boolean; demo?: boolean; publicDemo?: boolean; staff?: string[] }>('/health');
     }
 
     resetDemo(): Promise<{ seeded: number }> {

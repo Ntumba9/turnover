@@ -85,7 +85,17 @@ export async function handleRequest(
     const { method, path, query, body } = request;
 
     if (method === 'GET' && path === '/health') {
-        return { status: 200, body: { ok: true, demo: options.demo === true, publicDemo: options.publicDemo === true } };
+        return {
+            status: 200,
+            body: {
+                ok: true,
+                demo: options.demo === true,
+                publicDemo: options.publicDemo === true,
+                // Who works here, so a lodge can put its own names on the phones.
+                // Empty means the app keeps the three it ships with.
+                staff: staffNames(),
+            },
+        };
     }
 
     if (method === 'POST' && path === '/session/reset') {
@@ -236,6 +246,19 @@ export async function handleRequest(
     }
 
     throw new HttpError(404, 'no such route');
+}
+
+/**
+ * The names the phones offer for who is holding them. A real lodge sets
+ * TURNOVER_STAFF; unset, the app keeps its own three, which is what the demo wants.
+ */
+export function staffNames(): string[] {
+    const raw = process.env.TURNOVER_STAFF ?? '';
+    return raw
+        .split(',')
+        .map((name) => name.trim())
+        .filter((name) => name !== '' && name.length <= 40)
+        .slice(0, 12);
 }
 
 export function isMissingRoute(error: unknown): boolean {
