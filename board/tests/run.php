@@ -169,6 +169,9 @@ check('a day of the record says which day it is', contains($dayPage, '<h1>30 Dec
 check('a day steps to the days either side', contains($dayPage, 'shift.php?day=2026-12-29') && contains($dayPage, 'shift.php?day=2026-12-31'));
 check('and offers the rolling window back', contains($dayPage, 'The last 12 hours'));
 check('the rolling window is still the default', contains(board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'The last 12 hours'));
+check('the filter keeps the day it was on', contains($dayPage, 'shift.php?day=2026-12-30&amp;only=decisions'));
+check('and the rolling window still filters by the window', contains($shiftPage, 'shift.php?to=') && contains($shiftPage, '&amp;only=decisions'));
+check('a link is escaped once, not twice', !contains($shiftPage, '&amp;amp;') && !contains($dayPage, '&amp;amp;'));
 
 check('an unreachable server says so on the shift page', contains(board_shift_page(null, 'connection refused', $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'the shift cannot be read right now'));
 

@@ -816,9 +816,18 @@ function board_shift_page(
     $later = $at->add(new DateInterval('PT' . (int) $hours . 'H'));
     $earlier = $at->sub(new DateInterval('PT' . (int) $hours . 'H'));
     $link = static function (DateTimeImmutable $instant, string $only, int $hours): string {
-        return 'shift.php?to=' . rawurlencode($instant->format(DATE_ATOM)) . '&amp;hours=' . (int) $hours . '&amp;only=' . $only;
+        // A plain & here: this string is escaped once on its way into the page, and
+        // writing &amp; here escaped it twice, which made the filter links do nothing.
+        return 'shift.php?to=' . rawurlencode($instant->format(DATE_ATOM)) . '&hours=' . (int) $hours . '&only=' . $only;
     };
-    $html[] = '<p class="quiet"><a class="back" href="' . e($link($at, 'all', $hours)) . '">Everything</a> &nbsp; <a class="back" href="' . e($link($at, 'decisions', $hours)) . '">Decisions and removals only</a></p>';
+    // On a day, the filter has to stay on that day: it used to jump out to a rolling
+    // window ending now, which reads as the filter having lost the day.
+    $filter = static function (string $only) use ($day, $at, $hours, $link): string {
+        return $day === null
+            ? $link($at, $only, $hours)
+            : 'shift.php?day=' . rawurlencode($day) . '&only=' . $only;
+    };
+    $html[] = '<p class="quiet"><a class="back" href="' . e($filter('all')) . '">Everything</a> &nbsp; <a class="back" href="' . e($filter('decisions')) . '">Decisions and removals only</a></p>';
     if ($day !== null) {
         $before = (new DateTimeImmutable($day))->sub(new DateInterval('P1D'))->format('Y-m-d');
         $after = (new DateTimeImmutable($day))->add(new DateInterval('P1D'))->format('Y-m-d');
