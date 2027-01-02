@@ -1,5 +1,6 @@
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
 import { addDays, shouldFollowToday, todayIso } from '../domain/days.js';
+import { describeRefusal } from '../domain/refusals.js';
 import { duplicateOf, onlyMine, statusCounts } from '../domain/rooms.js';
 import { Outbox, type FlushReport, type LocalField, type LocalItem, type PendingOp } from '../outbox/outbox.js';
 import type { ChangeRow, Op } from '../sync/protocol.js';
@@ -552,6 +553,7 @@ class App {
      */
     private async recordFlush(report: FlushReport, sent: Op[], names: Map<string, string>): Promise<void> {
         for (const change of report.changes) this.noteChange(change);
+        let refused: string | null = null;
         const results = new Map(
             [...report.applied, ...report.removed, ...report.restored, ...report.conflicts, ...report.rejected].map((result) => [
                 result.opId,
@@ -628,7 +630,11 @@ class App {
                             : `held as a conflict: the server has ${text(result.theirs)} from ${result.theirsActor}`,
                 });
             } else {
+                // The server said no. The phone had already written the value on its
+                // own copy, so without this it goes on showing something the record
+                // does not have, and nothing on the screen says why.
                 await this.log.append({ at, kind: 'rejected', room, field, value, opId: op.opId, detail: result.reason });
+                refused = `${room}: ${describeRefusal(result.reason)}. This phone now shows what the record has.`;
             }
         }
         // A room that was put back is one this phone no longer holds: the fields
@@ -639,7 +645,8 @@ class App {
                 (change.value as { deleted?: boolean } | null)?.deleted === false &&
                 !this.local.get(change.itemId),
         );
-        if (putBack) await this.fetchItems();
+        if (putBack || refused !== null) await this.fetchItems();
+        if (refused !== null) this.notice = refused;
         this.conflicts = await this.api.conflicts();
     }
 
