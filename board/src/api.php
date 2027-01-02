@@ -45,6 +45,74 @@ function board_get(string $url, float $timeout): array
 }
 
 /**
+ * Several reads at once. The board needs the room list and the decisions, and it
+ * needs both before it can draw anything: asking for them one after the other
+ * doubles the wait when the server is slow, which on a wall screen is a board that
+ * updates seconds late every minute. curl_multi asks for all of them together, so
+ * the wait is the slowest answer rather than the sum.
+ *
+ * @param list<string> $urls
+ * @return list<array> the decoded bodies, in the order the urls were given
+ */
+function board_get_many(array $urls, float $timeout): array
+{
+    if ($urls === []) {
+        return [];
+    }
+    $multi = curl_multi_init();
+    $handles = [];
+    foreach ($urls as $index => $url) {
+        $handle = curl_init($url);
+        if ($handle === false) {
+            throw new BoardUnreachable('could not start the request');
+        }
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT_MS => (int) round($timeout * 1000),
+            CURLOPT_CONNECTTIMEOUT_MS => (int) round(min($timeout, 3.0) * 1000),
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_HTTPHEADER => ['accept: application/json'],
+        ]);
+        curl_multi_add_handle($multi, $handle);
+        $handles[$index] = $handle;
+    }
+    do {
+        $state = curl_multi_exec($multi, $running);
+        if ($running > 0) {
+            // Wait for something to happen rather than spinning on exec.
+            curl_multi_select($multi, 1.0);
+        }
+    } while ($running > 0 && $state === CURLM_OK);
+
+    $bodies = [];
+    foreach ($handles as $index => $handle) {
+        $body = curl_multi_getcontent($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $error = curl_error($handle);
+        curl_multi_remove_handle($multi, $handle);
+        curl_close($handle);
+        if ($body === false || $body === '') {
+            curl_multi_close($multi);
+            throw new BoardUnreachable($error !== '' ? $error : 'no answer from the server');
+        }
+        if ($status !== 200) {
+            curl_multi_close($multi);
+            throw new BoardUnreachable("the server answered {$status}");
+        }
+        $decoded = json_decode((string) $body, true);
+        if (!is_array($decoded)) {
+            curl_multi_close($multi);
+            throw new BoardUnreachable('the server did not answer with JSON');
+        }
+        $bodies[$index] = $decoded;
+    }
+    curl_multi_close($multi);
+
+    return $bodies;
+}
+
+/**
  * The room list, for a window of days. A board that asks for every room the lodge
  * has ever had asks the database for all of them every minute; it shows three days
  * at most, so it asks for three.
@@ -70,9 +138,8 @@ function board_items_url(string $base, ?string $from = null, ?string $to = null)
  */
 function board_fetch(string $base, float $timeout = 5.0, ?string $from = null, ?string $to = null): array
 {
-    $items = board_get(board_items_url($base, $from, $to), $timeout);
     $base = rtrim($base, '/');
-    $conflicts = board_get($base . '/conflicts', $timeout);
+    [$items, $conflicts] = board_get_many([board_items_url($base, $from, $to), $base . '/conflicts'], $timeout);
     if (!isset($items['items']) || !is_array($items['items'])) {
         throw new BoardUnreachable('/items did not return a list');
     }

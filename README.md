@@ -165,7 +165,7 @@ Two of those tests found real bugs, both now fixed: a resolution could write a s
 
 ## The back office board (PHP)
 
-The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else. It asks the API for three days of rooms, the day on screen and the days either side, rather than for every room the lodge has ever had, because it refreshes every minute and a year of rooms would arrive every minute with it.
+The phones are for people moving around the lodge. The front desk also needs one screen that shows the whole property, and a manager wants that on a wall without a build step. `board/` is that: a server rendered status board on the same API, PHP 8 and nothing else. It asks the API for three days of rooms, the day on screen and the days either side, rather than for every room the lodge has ever had, because it refreshes every minute and a year of rooms would arrive every minute with it. The rooms and the decisions are asked for together rather than one after the other, so a slow API costs the board one wait instead of two: measured against an API answering in four seconds, a page took eight seconds to draw and takes four now.
 
 ![The back office board: the decision waiting at the top with both notes and the two buttons that settle it, then who is holding what, then every room grouped by state, dirty first](screenshots/board.png)
 

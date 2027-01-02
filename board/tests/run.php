@@ -401,6 +401,22 @@ try {
     echo '  skip the live read: ' . $error->getMessage() . "\n";
 }
 
+// Two reads, one wait. The board needs the rooms and the decisions before it can
+// draw anything, and asking for them in turn doubles the wait when the API is slow.
+try {
+    $pair = board_get_many([rtrim($live, '/') . '/items', rtrim($live, '/') . '/conflicts'], 10.0);
+    check('two reads at once come back in the order they were asked for', isset($pair[0]['items']) && isset($pair[1]['conflicts']));
+} catch (BoardUnreachable $error) {
+    echo '  skip the two-at-once read: ' . $error->getMessage() . "\n";
+}
+try {
+    board_get_many(['http://127.0.0.1:9/items', 'http://127.0.0.1:9/conflicts'], 0.3);
+    check('a dead server raises BoardUnreachable for two reads as well', false);
+} catch (BoardUnreachable) {
+    check('a dead server raises BoardUnreachable for two reads as well', true);
+}
+check('no urls is no requests', board_get_many([], 1.0) === []);
+
 echo "\ncache\n";
 $cacheFile = sys_get_temp_dir() . '/turnover-board-test-' . bin2hex(random_bytes(4)) . '/board.json';
 board_cache_write($cacheFile, $state);
