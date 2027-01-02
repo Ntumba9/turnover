@@ -78,6 +78,12 @@ $page = board_page($state, $config, $zone, null, null, '2026-12-24');
 check('shows the lodge name from the config', contains($page, 'Test Lodge'));
 check('says when it was updated', contains($page, 'Updated 09:42'));
 check('counts the rooms and the dirty ones', contains($page, '4 rooms. 2 dirty. 1 being cleaned. 1 needs a decision.'));
+
+$emptyDay = board_page(['items' => [], 'conflicts' => []], $config, $zone, null, null, '2027-01-05');
+check('a day with nothing on it says so instead of counting nought rooms', contains($emptyDay, 'No rooms on this day yet.'));
+check('and does not say nought rooms', !contains($emptyDay, '0 rooms.'));
+check('and says it once, not twice', substr_count($emptyDay, 'No rooms') === 1);
+check('a day with rooms has no empty line at all', !contains($page, 'No rooms'));
 check('names every room', contains($page, 'Room 1') && contains($page, 'Room 4') && contains($page, 'Room 6'));
 check('shows who has each room', contains($page, 'Thabo') && contains($page, 'nobody'));
 check('shows the note', contains($page, 'Bathroom floor still wet.'));

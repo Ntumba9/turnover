@@ -307,6 +307,12 @@ function board_group_rooms(array $items): array
 
 function board_summary(array $counts, int $conflicts): string
 {
+    // A day nobody has put anything on is not a board of nought rooms: it is a
+    // day the property has not started yet, and the line should say so.
+    if ($counts['total'] === 0) {
+        return 'No rooms on this day yet.';
+    }
+
     $parts = [sprintf('%d %s', $counts['total'], $counts['total'] === 1 ? 'room' : 'rooms')];
     if ($counts['dirty'] > 0) {
         $parts[] = sprintf('%d dirty', $counts['dirty']);
@@ -501,9 +507,8 @@ function board_page(
         }
         $html[] = '</ul>';
     }
-    if ($groups === []) {
-        $html[] = '<p class="quiet">No rooms on the board yet.</p>';
-    }
+    // No "no rooms" line here: the summary above already says the day is empty,
+    // and saying it twice reads like two different problems.
     $html[] = '</section>';
 
     $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too, and comes back when a phone puts it back.</footer>';
