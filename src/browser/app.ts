@@ -322,6 +322,10 @@ class App {
                             value: '',
                             detail: `${sent} change${sent === 1 ? '' : 's'} sent while this app was in the background`,
                         });
+                        // Whoever sent it, the phone wrote a value on its own copy that
+                        // the server may not have taken. Reading the rooms back is what
+                        // stops the screen showing something the record never had.
+                        void this.fetchItems().then(() => this.render());
                     }
                     void this.sync();
                 });
