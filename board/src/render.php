@@ -920,9 +920,15 @@ function board_shift_page(
     if ($changes === []) {
         // A day is a day, not a window of hours: "nothing changed in the last 24
         // hours" on the page for 30 December reads as a page about now.
+        // A day that has not happened yet has no shift to be quiet. Saying "nothing
+        // changed" about tomorrow reads as a board that has lost tomorrow's rooms,
+        // when what it means is that the day has not started.
+        $ahead = $day !== null && $day > $now->setTimezone($zone)->format('Y-m-d');
         $html[] = '<p class="quiet">' . ($day === null
             ? 'Nothing changed in the last ' . (int) $hours . ' hours.'
-            : 'Nothing changed on ' . e($dayName) . '.') . '</p>';
+            : ($ahead
+                ? e($dayName) . ' has not started yet. Nothing has happened on it.'
+                : 'Nothing changed on ' . e($dayName) . '.')) . '</p>';
         $lastChangeAt = isset($shift['lastChangeAt']) ? (string) $shift['lastChangeAt'] : '';
         if ($lastChangeAt !== '') {
             try {
