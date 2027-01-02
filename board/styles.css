@@ -155,6 +155,62 @@ body {
     border-top: 0;
 }
 
+/* What somebody removed from this day, and the way back to it. Quiet: it is not
+   work waiting, it is a mistake somebody may want to undo. */
+
+.removed {
+    margin-top: 30px;
+    padding: 18px 22px 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fbfaf7;
+}
+
+.removed h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--second);
+}
+
+.removed h2 span {
+    margin-left: 8px;
+    font-weight: 400;
+    color: var(--second);
+    opacity: 0.7;
+}
+
+.removed ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.removed li {
+    padding: 8px 0;
+    border-top: 1px solid #ece7dd;
+    font-size: 17px;
+    line-height: 1.45;
+}
+
+.removed li:first-child {
+    border-top: 0;
+}
+
+.removed .what {
+    margin: 0 0 8px;
+}
+
+.removed .settle button {
+    padding: 8px 14px;
+    border: 1px solid #cfc8bb;
+    border-radius: 8px;
+    background: #fffdf8;
+    color: var(--ink);
+    font-size: 16px;
+    cursor: pointer;
+}
+
 /* The sentence a decision reads as, and the two ways to settle it under it. */
 .conflicts .what {
     margin: 0 0 10px;

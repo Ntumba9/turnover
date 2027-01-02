@@ -45,6 +45,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             header('location: index.php?' . http_build_query(['day' => $day, 'said' => $said]), true, 303);
             exit;
         }
+        if ((string) ($_POST['action'] ?? '') === 'restore-room') {
+            $said = board_restore_room(
+                (string) $config['api'],
+                (float) $config['timeout'],
+                (string) ($_POST['item'] ?? ''),
+                (string) ($config['desk'] ?? 'Front desk'),
+                'board',
+            );
+            header('location: index.php?' . http_build_query(['day' => $day, 'said' => $said]), true, 303);
+            exit;
+        }
         $said = board_resolve(
             (string) $config['api'],
             (float) $config['timeout'],

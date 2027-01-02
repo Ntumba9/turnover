@@ -129,6 +129,72 @@ export async function listItems(
     return assemble(rows.rows);
 }
 
+export interface RemovedView {
+    id: string;
+    kind: ItemKind;
+    room: string;
+    serviceDate: string;
+    /** When it was removed and by whom, from the tombstone itself rather than from a guess. */
+    removedAt: string;
+    actor: string;
+}
+
+/**
+ * The rooms removed from a window of days, newest removal first. A room removed by
+ * mistake is the desk's problem as much as the phone's, and the board is the screen
+ * that is always on: it asks for these so the way back is not only on the phone that
+ * happens to be holding the list.
+ */
+export async function listRemoved(
+    db: Db,
+    session = 'shared',
+    window: { from?: string; to?: string } = {},
+): Promise<RemovedView[]> {
+    const values: unknown[] = [session];
+    let where = 'i.deleted_at IS NOT NULL AND i.session_id = $1';
+    if (window.from !== undefined) {
+        values.push(window.from);
+        where += ` AND i.service_date >= $${values.length}`;
+    }
+    if (window.to !== undefined) {
+        values.push(window.to);
+        where += ` AND i.service_date <= $${values.length}`;
+    }
+    const rows = await db.query<{
+        id: string;
+        kind: ItemKind;
+        room: string;
+        service_date: string;
+        deleted_at: Date | string;
+        actor: string | null;
+        at: string | null;
+    }>(
+        `SELECT i.id, i.kind, i.room, to_char(i.service_date, 'YYYY-MM-DD') AS service_date, i.deleted_at,
+                t.actor, t.at
+         FROM work_item i
+         LEFT JOIN LATERAL (
+             SELECT c.actor, c.value ->> 'at' AS at
+             FROM change c
+             WHERE c.item_id = i.id AND c.field = 'record' AND c.value ->> 'deleted' = 'true'
+             ORDER BY c.seq DESC
+             LIMIT 1
+         ) t ON true
+         WHERE ${where}
+         ORDER BY i.service_date, i.room, i.kind`,
+        values,
+    );
+    return rows.rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        room: row.room,
+        serviceDate: row.service_date,
+        removedAt:
+            row.at ??
+            (row.deleted_at instanceof Date ? row.deleted_at.toISOString() : new Date(row.deleted_at).toISOString()),
+        actor: row.actor ?? '',
+    }));
+}
+
 export async function getItem(db: Db, id: string, session = 'shared'): Promise<ItemView | null> {
     const rows = await db.query<ItemRow>(`${ITEM_SELECT} WHERE i.id = $1 AND i.deleted_at IS NULL AND i.session_id = $2`, [
         id,

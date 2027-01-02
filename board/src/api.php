@@ -131,6 +131,21 @@ function board_items_url(string $base, ?string $from = null, ?string $to = null)
     return $query === [] ? $url : $url . '?' . implode('&', $query);
 }
 
+/** The rooms removed from the days on screen, so the desk has the same way back a phone has. */
+function board_removed_url(string $base, ?string $from = null, ?string $to = null): string
+{
+    $url = rtrim($base, '/') . '/removed';
+    $query = [];
+    if ($from !== null && $from !== '') {
+        $query[] = 'from=' . rawurlencode($from);
+    }
+    if ($to !== null && $to !== '') {
+        $query[] = 'to=' . rawurlencode($to);
+    }
+
+    return $query === [] ? $url : $url . '?' . implode('&', $query);
+}
+
 /**
  * The two reads the board needs. Both have to answer, or the board is stale:
  * a room list without its conflicts would hide the thing the front desk is
@@ -139,15 +154,21 @@ function board_items_url(string $base, ?string $from = null, ?string $to = null)
 function board_fetch(string $base, float $timeout = 5.0, ?string $from = null, ?string $to = null): array
 {
     $base = rtrim($base, '/');
-    [$items, $conflicts] = board_get_many([board_items_url($base, $from, $to), $base . '/conflicts'], $timeout);
+    [$items, $conflicts, $removed] = board_get_many(
+        [board_items_url($base, $from, $to), $base . '/conflicts', board_removed_url($base, $from, $to)],
+        $timeout,
+    );
     if (!isset($items['items']) || !is_array($items['items'])) {
         throw new BoardUnreachable('/items did not return a list');
     }
     if (!isset($conflicts['conflicts']) || !is_array($conflicts['conflicts'])) {
         throw new BoardUnreachable('/conflicts did not return a list');
     }
+    if (!isset($removed['removed']) || !is_array($removed['removed'])) {
+        throw new BoardUnreachable('/removed did not return a list');
+    }
 
-    return ['items' => $items['items'], 'conflicts' => $conflicts['conflicts']];
+    return ['items' => $items['items'], 'conflicts' => $conflicts['conflicts'], 'removed' => $removed['removed']];
 }
 
 /** A uuid or nothing. A photo id comes from the address bar, so it never reaches the API as anything else. */
@@ -428,6 +449,63 @@ function board_create_room(
     $reason = (string) ($result['reason'] ?? '');
 
     return str_contains($reason, 'already on the list') ? 'duplicate' : 'refused';
+}
+
+/**
+ * Putting a room back from the desk. The removal kept the row, so this asks for the
+ * same room with its notes and its history, through the same sync route the phones
+ * use: the record says the desk put it back, and every phone picks it up on its next
+ * pull. The desk is where a wrongly removed room is noticed first, and until now the
+ * only way back was a phone that happened to still hold the removal.
+ */
+function board_restore_room(string $base, float $timeout, string $itemId, string $actor, string $deviceId): string
+{
+    if (board_photo_id($itemId) === null) {
+        return 'stale';
+    }
+    $handle = curl_init(rtrim($base, '/') . '/sync');
+    if ($handle === false) {
+        return 'down';
+    }
+    $payload = json_encode([
+        'deviceId' => $deviceId,
+        'actor' => $actor,
+        'cursor' => 0,
+        'ops' => [[
+            'type' => 'restore',
+            'opId' => board_uuid(),
+            'itemId' => board_photo_id($itemId),
+            'clientTs' => gmdate('Y-m-d\TH:i:s.000\Z'),
+        ]],
+    ]);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload === false ? '{}' : $payload,
+        CURLOPT_TIMEOUT_MS => (int) round($timeout * 1000),
+        CURLOPT_CONNECTTIMEOUT_MS => (int) round(min($timeout, 3.0) * 1000),
+        CURLOPT_HTTPHEADER => ['content-type: application/json', 'accept: application/json'],
+    ]);
+    $body = curl_exec($handle);
+    $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+    curl_close($handle);
+
+    if ($body === false || $status !== 200) {
+        return 'down';
+    }
+    $answer = json_decode((string) $body, true);
+    $result = is_array($answer) && isset($answer['results'][0]) && is_array($answer['results'][0])
+        ? $answer['results'][0]
+        : [];
+    $outcome = (string) ($result['status'] ?? '');
+    if ($outcome === 'restored') {
+        return 'restored';
+    }
+    if ($outcome === 'rejected') {
+        return 'refused';
+    }
+
+    return 'down';
 }
 
 /** A uuid made here, for the two the create route needs. */

@@ -136,3 +136,64 @@ test('the phones are told who works here when the lodge says so', async (t) => {
     const many = (await (await call(new Request('https://turnover.test/health'))).json()) as { staff: string[] };
     assert.equal(many.staff.length, 12, 'a phone menu, not a staff list for the whole chain');
 });
+
+test('the removed rooms for a window of days are readable over HTTP, with who removed them', async () => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    const post = (path: string, body: unknown) =>
+        fetch(`${server.url}${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+    const make = async (itemId: string, room: string, serviceDate: string) => {
+        await post('/sync', {
+            deviceId: 'phone-front-desk',
+            actor: 'Thabo',
+            ops: [
+                {
+                    type: 'create',
+                    opId: crypto.randomUUID(),
+                    itemId,
+                    kind: 'housekeeping',
+                    room,
+                    serviceDate,
+                    fields: { status: 'dirty' },
+                },
+            ],
+        });
+    };
+    const remove = async (itemId: string) => {
+        await post('/sync', {
+            deviceId: 'phone-front-desk',
+            actor: 'Thabo',
+            ops: [{ type: 'delete', opId: crypto.randomUUID(), itemId, base: { status: 1 } }],
+        });
+    };
+
+    const tonight = crypto.randomUUID();
+    const tomorrow = crypto.randomUUID();
+    await make(tonight, 'Room 4', '2026-12-21');
+    await make(tomorrow, 'Room 9', '2026-12-22');
+    await remove(tonight);
+
+    const answer = await fetch(`${server.url}/removed?from=2026-12-21&to=2026-12-21`);
+    assert.equal(answer.status, 200);
+    const body = (await answer.json()) as { removed: { id: string; room: string; serviceDate: string; actor: string; removedAt: string }[] };
+    assert.equal(body.removed.length, 1, 'only the day asked for');
+    assert.equal(body.removed[0]?.id, tonight);
+    assert.equal(body.removed[0]?.room, 'Room 4');
+    assert.equal(body.removed[0]?.serviceDate, '2026-12-21');
+    assert.equal(body.removed[0]?.actor, 'Thabo', 'the desk can say who took it off the list');
+    assert.match(body.removed[0]?.removedAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
+
+    const wider = await fetch(`${server.url}/removed?from=2026-12-21&to=2026-12-22`);
+    const both = (await wider.json()) as { removed: unknown[] };
+    assert.equal(both.removed.length, 1, 'the room that is still on the list is not in the removed list');
+
+    const bad = await fetch(`${server.url}/removed?from=yesterday`);
+    assert.equal(bad.status, 400);
+
+    await server.close();
+    await db.close();
+});

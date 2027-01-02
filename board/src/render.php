@@ -376,6 +376,8 @@ function board_flash(string $code): string
         'duplicate' => 'That room is already on the list for this day.',
         'refused' => 'The server would not take that room. Give it a name it can hold.',
         'empty-name' => 'A room needs a name.',
+        'restored' => 'Room put back. It is on the phones at their next sync.',
+        'restore-refused' => 'The server would not put that room back, so nothing changed.',
         default => '',
     };
 }
@@ -398,6 +400,7 @@ function board_page(
     $refresh = (int) ($config['refresh'] ?? 60);
     $rooms = [];
     $conflicts = [];
+    $removed = [];
     $updated = '';
 
     $now = new DateTimeImmutable('now', $zone);
@@ -426,6 +429,13 @@ function board_page(
         foreach (is_array($state['conflicts'] ?? null) ? $state['conflicts'] : [] as $conflict) {
             if (is_array($conflict) && isset($conflict['id'])) {
                 $conflicts[] = $conflict;
+            }
+        }
+        // A room belongs to a day here too: the desk looking at tomorrow should not be
+        // offered the way back to a room that was removed from tonight's list.
+        foreach (is_array($state['removed'] ?? null) ? $state['removed'] : [] as $gone) {
+            if (is_array($gone) && isset($gone['id']) && (string) ($gone['serviceDate'] ?? '') === $day) {
+                $removed[] = $gone;
             }
         }
         $updated = board_clock((string) ($state['fetched_at'] ?? ''), $zone);
@@ -536,7 +546,9 @@ function board_page(
     // a manager needs to know in the morning, and it is not on this day's list.
     $leftOver = board_left_over($allItems, $before);
     if ($leftOver !== []) {
-        $names = array_map(static fn (array $room): string => $room['room'], $leftOver);
+        // A room can be on both lists that day, a housekeeping one and a ticket. It was
+        // not finished once, and naming it twice reads as two rooms.
+        $names = array_values(array_unique(array_map(static fn (array $room): string => $room['room'], $leftOver)));
         $shown = array_slice($names, 0, 5);
         $rest = count($names) - count($shown);
         $list = $rest > 0 ? implode(', ', $shown) . ' and ' . $rest . ' more' : board_list($shown);
@@ -610,7 +622,33 @@ function board_page(
     // and saying it twice reads like two different problems.
     $html[] = '</section>';
 
-    $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too, and comes back when a phone puts it back.</footer>';
+    if ($removed !== []) {
+        $html[] = '<section class="removed">';
+        $html[] = '<h2>Removed<span>' . count($removed) . '</span></h2>';
+        $html[] = '<ul>';
+        foreach ($removed as $gone) {
+            $name = (string) ($gone['room'] ?? 'A room');
+            $actor = trim((string) ($gone['actor'] ?? ''));
+            $age = board_age((string) ($gone['removedAt'] ?? ''), $zone, $now);
+            $line = $name . ' was removed' . ($actor !== '' ? ' by ' . $actor : '') . ($age !== '' ? ', ' . $age : '');
+            $html[] = '<li>';
+            $html[] = '<p class="what">' . e($line) . '.</p>';
+            $id = (string) ($gone['id'] ?? '');
+            if ($token !== '' && board_photo_id($id) !== null) {
+                $html[] = '<form class="settle" method="post" action="index.php">';
+                $html[] = '<input type="hidden" name="day" value="' . e($day) . '">';
+                $html[] = '<input type="hidden" name="item" value="' . e($id) . '">';
+                $html[] = '<input type="hidden" name="token" value="' . e($token) . '">';
+                $html[] = '<button type="submit" name="action" value="restore-room">Put it back</button>';
+                $html[] = '</form>';
+            }
+            $html[] = '</li>';
+        }
+        $html[] = '</ul>';
+        $html[] = '</section>';
+    }
+
+    $html[] = '<footer class="foot">Reads the same API as the phones. A room removed on a phone leaves this board too, and the desk or a phone can put it back.</footer>';
     $html[] = '</main>';
     $html[] = '</body>';
     $html[] = '</html>';

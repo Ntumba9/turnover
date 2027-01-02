@@ -297,6 +297,17 @@ foreach ([1, 2] as $n) {
     $twoItem['serviceDate'] = '2026-12-23';
     $two['items'][] = $twoItem;
 }
+$twice = [
+    'fetched_at' => '2026-12-24T09:42:00+02:00',
+    'items' => [
+        room('a', 'Room 1', 'ready', 'Nomsa'),
+        ['id' => 'b', 'kind' => 'maintenance', 'room' => 'Room 2', 'serviceDate' => '2026-12-23', 'updatedAt' => '2026-12-23T09:00:00.000Z', 'fields' => ['status' => ['value' => 'reported', 'rev' => 1, 'actor' => 'Thabo', 'updatedAt' => '2026-12-23T07:15:00.000Z']]],
+        ['id' => 'c', 'kind' => 'housekeeping', 'room' => 'Room 2', 'serviceDate' => '2026-12-23', 'updatedAt' => '2026-12-23T09:00:00.000Z', 'fields' => ['status' => ['value' => 'dirty', 'rev' => 1, 'actor' => 'Nomsa', 'updatedAt' => '2026-12-23T07:15:00.000Z']]],
+    ],
+    'conflicts' => [],
+];
+check('a room on both lists that day is named once in what was left over', substr_count(board_page($twice, $config, $zone, null, null, '2026-12-24'), 'Room 2') === 1);
+
 check('two rooms are joined with and', contains(board_page($two, $config, $zone, null, null, '2026-12-24'), 'Room 1 and Room 2 were not finished on 23 December'));
 
 echo "\na picture in the record\n";
@@ -515,5 +526,44 @@ echo "\nthe board's one write\n";
 check('a decision id that is not a uuid never reaches the API', board_resolve('http://127.0.0.1:9', 0.2, 'c1', 'mine', 'Front desk', 'board') === 'stale');
 check('a resolution that is neither way is refused', board_resolve('http://127.0.0.1:9', 0.2, '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01', 'both', 'Front desk', 'board') === 'stale');
 check('a server that is not there is said to be down', board_resolve('http://127.0.0.1:9', 0.2, '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01', 'mine', 'Front desk', 'board') === 'down');
+echo "\nthe rooms somebody removed\n";
+$removedState = [
+    'fetched_at' => '2026-12-24T09:42:00+02:00',
+    'items' => [room('a', 'Room 1', 'ready', 'Nomsa')],
+    'conflicts' => [],
+    'removed' => [
+        [
+            'id' => '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01',
+            'kind' => 'housekeeping',
+            'room' => 'Room 6',
+            'serviceDate' => '2026-12-24',
+            'removedAt' => '2026-12-24T07:10:00.000Z',
+            'actor' => 'Thabo',
+        ],
+        [
+            'id' => '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a02',
+            'kind' => 'housekeeping',
+            'room' => 'Room 7',
+            'serviceDate' => '2026-12-25',
+            'removedAt' => '2026-12-24T07:12:00.000Z',
+            'actor' => 'Thabo',
+        ],
+    ],
+];
+$removedPage = board_page($removedState, $config, $zone, null, null, '2026-12-24', null, 'a1b2c3');
+check('a removed room is on the board with a way back', contains($removedPage, 'Room 6 was removed by Thabo') && contains($removedPage, 'Put it back'));
+check('and the way back posts the room it belongs to', contains($removedPage, 'name="item" value="3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01"'));
+check('a removal from another day is not on this day', !contains($removedPage, 'Room 7 was removed'));
+check('another day shows its own removal', contains(board_page($removedState, $config, $zone, null, null, '2026-12-25', null, 'a1b2c3'), 'Room 7 was removed'));
+check('a board with no removals carries no section', !contains($page, 'class="removed"'));
+check('a board from before the API answered this draws without the section', !contains(board_page(['items' => [room('a', 'Room 1', 'ready', 'Nomsa')], 'conflicts' => []], $config, $zone, null, null, '2026-12-24'), 'class="removed"'));
+check('the section counts what it lists', contains($removedPage, '<h2>Removed<span>1</span></h2>'));
+check('a removed room is not offered a way back without the form value', !contains(board_page($removedState, $config, $zone, null, null, '2026-12-24'), 'Put it back'));
+check('a room that was put back says so', contains(board_flash('restored'), 'put back'));
+check('a room the server would not put back says so', contains(board_flash('restore-refused'), 'would not put that room back'));
+check('an id that is not a uuid never reaches the API', board_restore_room('http://127.0.0.1:9', 0.2, 'nope', 'Front desk', 'board') === 'stale');
+check('a server that is not there is said to be down', board_restore_room('http://127.0.0.1:9', 0.2, '3f1c8a52-4b6d-4f0e-9a1c-2d5b7e8f9a01', 'Front desk', 'board') === 'down');
+check('the removed rooms are asked for by day', board_removed_url('http://x', '2026-12-24', '2026-12-26') === 'http://x/removed?from=2026-12-24&to=2026-12-26');
+
 echo "\n{$checks} checks, {$failures} failed\n";
 exit($failures === 0 ? 0 : 1);
