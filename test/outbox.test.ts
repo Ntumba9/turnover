@@ -233,7 +233,7 @@ test('a write the server held as a decision stops looking like it is still on it
     // So the next word from the server lands, which is how the two phones stop
     // showing different notes for the same room.
     desk.localState().mergeChanges([
-        { seq: 99, itemId, field: 'note', value: 'Settled: late checkout.', rev: 9, actor: 'Front desk', deviceId: 'board', at: new Date().toISOString() },
+        { seq: 99, itemId, field: 'note', value: 'Settled: late checkout.', rev: 9, actor: 'Front desk', deviceId: 'board', at: new Date().toISOString(), reason: 'edit' },
     ]);
     assert.equal(desk.localState().get(itemId)?.fields.note?.value, 'Settled: late checkout.');
 

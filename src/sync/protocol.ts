@@ -84,7 +84,14 @@ export interface ChangeRow {
     actor: string;
     deviceId: string;
     at: string;
+    /**
+     * Why the value changed. 'edit' is somebody writing it; 'took' and 'kept' are a
+     * decision settled from the board, in favour of the phone's value or the room's.
+     */
+    reason: ChangeReason;
 }
+
+export type ChangeReason = 'edit' | 'kept' | 'took';
 
 export interface SyncResponse {
     results: OpResult[];

@@ -41,6 +41,9 @@ class Change:
     rev: int
     actor: str
     at: datetime
+    #: 'edit' for somebody writing a value; 'kept' or 'took' for a decision the desk
+    #: settled from the board, in favour of the room's value or the phone's.
+    reason: str = "edit"
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,7 @@ class ChangeLine:
     value: str
     actor: str
     at: datetime
+    reason: str = "edit"
 
 
 @dataclass(frozen=True)

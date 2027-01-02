@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/types.js';
 import { canTransition, type FieldKey, type ItemKind } from '../domain/fields.js';
-import type { ChangeRow } from './protocol.js';
+import type { ChangeReason, ChangeRow } from './protocol.js';
 
 export interface PulledChanges {
     changes: ChangeRow[];
@@ -19,8 +19,9 @@ export async function pullChanges(db: Db, cursor: number, limit = 200, session =
         actor: string;
         device_id: string;
         at: Date | string;
+        reason: ChangeReason;
     }>(
-        `SELECT seq, item_id, field, value, rev, actor, device_id, at
+        `SELECT seq, item_id, field, value, rev, actor, device_id, at, reason
          FROM change WHERE seq > $1 AND session_id = $3 ORDER BY seq LIMIT $2`,
         [cursor, limit + 1, session],
     );
@@ -36,6 +37,7 @@ export async function pullChanges(db: Db, cursor: number, limit = 200, session =
         actor: row.actor,
         deviceId: row.device_id,
         at: new Date(row.at).toISOString(),
+        reason: row.reason,
     }));
 
     return { changes, cursor: changes.length ? changes[changes.length - 1]!.seq : cursor, hasMore };
@@ -271,8 +273,8 @@ export async function resolveConflict(
                 [conflict.item_id, conflict.field, JSON.stringify(conflict.mine), args.actor],
             );
             await tx.query(
-                `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
-                 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
+                `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id, reason)
+                 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9)`,
                 [
                     conflict.item_id,
                     conflict.field,
@@ -282,6 +284,7 @@ export async function resolveConflict(
                     args.deviceId,
                     randomUUID(),
                     session,
+                    'took',
                 ],
             );
             await tx.query('UPDATE work_item SET updated_at = now() WHERE id = $1', [conflict.item_id]);
@@ -297,8 +300,8 @@ export async function resolveConflict(
             const row = kept.rows[0];
             if (row) {
                 await tx.query(
-                    `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id)
-                     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO change (item_id, field, value, rev, actor, device_id, op_id, session_id, reason)
+                     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9)`,
                     [
                         conflict.item_id,
                         conflict.field,
@@ -308,6 +311,7 @@ export async function resolveConflict(
                         args.deviceId,
                         randomUUID(),
                         session,
+                        'kept',
                     ],
                 );
             }

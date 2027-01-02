@@ -113,6 +113,7 @@ def build_report(
                 value=describe(change.value),
                 actor=change.actor,
                 at=change.at,
+                reason=change.reason,
             )
         )
 

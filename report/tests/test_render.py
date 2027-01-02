@@ -76,3 +76,50 @@ class RenderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettledDecisionTest(unittest.TestCase):
+    def test_a_settled_decision_does_not_read_as_somebody_writing_it(self):
+        from turnover_report.model import Change
+
+        room = Item(
+            id="id-Room 6",
+            kind="housekeeping",
+            room="Room 6",
+            service_date="2026-12-24",
+            updated_at=at(9),
+            fields={"status": FieldState(value="dirty", rev=2, actor="Nomsa", updated_at=at(6))},
+        )
+        kept = Change(
+            seq=1,
+            item_id="id-Room 6",
+            field="note",
+            value="Guest checked out early.",
+            rev=3,
+            actor="Front desk",
+            at=at(9),
+            reason="kept",
+        )
+        took = Change(
+            seq=2,
+            item_id="id-Room 6",
+            field="note",
+            value="Guest left a bag.",
+            rev=4,
+            actor="Front desk",
+            at=at(10),
+            reason="took",
+        )
+        report = build_report(
+            items=[room],
+            changes=[kept, took],
+            conflicts=[],
+            day=date(2026, 12, 24),
+            now=at(15, 30),
+            tz=TZ,
+            checkout=time(11),
+        )
+        text = render(report)
+        self.assertIn('Front desk settled the note: "Guest checked out early." still stands', text)
+        self.assertIn('Front desk settled the note: "Guest left a bag." now stands', text)
+        self.assertNotIn('"Guest left a bag." by Front desk', text)

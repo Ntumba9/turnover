@@ -154,13 +154,14 @@ export async function handleRequest(
             actor: string;
             device_id: string;
             at: Date | string;
+            reason: string;
         }>(
             // A room that is removed and put back the same day comes back as a new
             // row with a new id, because that is what the phone sends. The manager
             // still means the same room, so the record is read across both: same
             // room, same kind, same day. A maintenance ticket on Room 9 stays its
             // own record.
-            `SELECT c.seq, c.field, c.value, c.actor, c.device_id, c.at FROM change c
+            `SELECT c.seq, c.field, c.value, c.actor, c.device_id, c.at, c.reason FROM change c
              JOIN work_item i ON i.id = c.item_id
              WHERE (c.item_id = $1 OR (i.room = $5 AND i.kind = $6 AND i.service_date = $7))
                AND ($2::bigint IS NULL OR c.seq < $2)
@@ -190,6 +191,7 @@ export async function handleRequest(
                     actor: row.actor,
                     deviceId: row.device_id,
                     at: new Date(row.at).toISOString(),
+                    reason: row.reason,
                 })),
                 hasMore,
             },
@@ -400,8 +402,9 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
         value: unknown;
         actor: string;
         at: Date | string;
+        reason: string;
     }>(
-        `SELECT c.seq, c.item_id, i.room, i.kind, c.field, c.value, c.actor, c.at
+        `SELECT c.seq, c.item_id, i.room, i.kind, c.field, c.value, c.actor, c.at, c.reason
          FROM change c JOIN work_item i ON i.id = c.item_id
          WHERE c.at >= $1 AND c.at < $2
            AND ($3::text[] IS NULL OR c.field = ANY($3::text[]))
@@ -434,6 +437,7 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
             value: row.value,
             actor: row.actor,
             at: new Date(row.at).toISOString(),
+            reason: row.reason,
         })),
         counts,
         lastChangeAt: newest === null ? null : new Date(newest).toISOString(),

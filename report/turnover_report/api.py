@@ -126,6 +126,7 @@ class Client:
                     rev=int(entry.get("rev", 0)),
                     actor=str(entry.get("actor", "")),
                     at=_parse_time(entry.get("at")),
+                    reason=str(entry.get("reason", "edit")),
                 )
                 seen += 1
                 if limit is not None and seen >= limit:

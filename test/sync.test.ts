@@ -171,6 +171,8 @@ test('resolving a conflict with my value writes it and closes the conflict', asy
     const item = await getItem(db, itemId);
     assert.equal(item?.fields.status?.value, 'ready');
     assert.equal(item?.fields.status?.rev, 3);
+    const settled = (await pullChanges(db, 0)).changes.filter((change) => change.field === 'status').at(-1);
+    assert.equal(settled?.reason, 'took');
     assert.equal((await listConflicts(db)).length, 0);
 
     await db.close();
@@ -289,6 +291,7 @@ test('keeping what the server holds is a change the other phone hears about', as
     assert.equal(told.length, 1, 'one change tells the phones what the room holds');
     assert.equal(told[0]?.value, 'cleaning');
     assert.equal(told[0]?.actor, 'Front desk');
+    assert.equal(told[0]?.reason, 'kept', 'the record says the desk settled it, not that they wrote it');
 
     await db.close();
 });

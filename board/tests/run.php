@@ -152,6 +152,16 @@ check('it says how much happened', contains($shiftPage, '2 changes. 1 status mov
 check('a removal is on the shift too', contains($shiftPage, 'Thabo removed the room'));
 check('a room on the shift links to its record', contains($shiftPage, 'history.php?id=a'));
 check('the room and the sentence about it are set apart', contains($shiftPage, 'class="back subject"'));
+
+// A decision settled from the board writes a value one side already had. The record
+// must not say the person at the desk wrote it.
+$settledMine = board_change_line(['field' => 'note', 'value' => 'Guest left a bag.', 'actor' => 'Front desk', 'reason' => 'took']);
+check('a decision settled the phone way says the value now stands', $settledMine === 'settled the note: "Guest left a bag." now stands');
+$settledTheirs = board_change_line(['field' => 'assignee', 'value' => 'Nomsa', 'actor' => 'Front desk', 'reason' => 'kept']);
+check('a decision settled the room way says the value still stands', $settledTheirs === 'settled the assignee: "Nomsa" still stands');
+$settledStatus = board_change_line(['field' => 'status', 'value' => 'ready', 'actor' => 'Front desk', 'reason' => 'took']);
+check('a settled status says so without quoting a value', contains($settledStatus, 'settled the status'));
+check('an ordinary write still reads as a write', board_change_line(['field' => 'note', 'value' => 'x', 'reason' => 'edit']) === 'wrote a note');
 check('an empty shift says so plainly', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('now'), 'all', 12), 'Nothing changed in the last 12 hours.'));
 check('an empty day names the day rather than a window of hours', contains(board_shift_page(['changes' => [], 'counts' => []], null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30'), 'Nothing changed on 30 December.'));
 $dayPage = board_shift_page($shift, null, $config, $zone, new DateTimeImmutable('2026-12-30T09:00:00+02:00'), 'all', 24, null, '2026-12-30');

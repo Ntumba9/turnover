@@ -86,8 +86,18 @@ def render(report: Report) -> str:
         lines.append("## What changed")
         lines.append("")
         for change in report.changes:
+            field = field_name(change.field).lower()
+            if change.reason in ("kept", "took"):
+                # The desk settled a decision. Nobody typed this value, and a handoff
+                # that says somebody did is a record that cannot be trusted.
+                stands = "now stands" if change.reason == "took" else "still stands"
+                lines.append(
+                    f"- {clock(change.at)} · {change.room} · {change.actor} settled the {field}: "
+                    f"\"{change.value}\" {stands}"
+                )
+                continue
             lines.append(
-                f"- {clock(change.at)} · {change.room} · {field_name(change.field).lower()}: "
+                f"- {clock(change.at)} · {change.room} · {field}: "
                 f"\"{change.value}\" by {change.actor}"
             )
         lines.append("")

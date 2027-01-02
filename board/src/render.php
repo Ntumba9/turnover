@@ -666,6 +666,22 @@ function board_change_line(array $change): string
 {
     $field = (string) ($change['field'] ?? '');
     $value = $change['value'] ?? null;
+    // A decision settled from the board writes a value one side already had. Saying
+    // the person at the desk "wrote" it would be a lie in the record.
+    $reason = (string) ($change['reason'] ?? 'edit');
+    if ($reason === 'kept' || $reason === 'took') {
+        $what = board_field_label($field);
+        if ($field === 'note' || $field === 'assignee') {
+            $said = board_value($value);
+            $tail = $reason === 'took' ? ' now stands' : ' still stands';
+
+            return 'settled the ' . $what . ': "' . $said . '"' . $tail;
+        }
+
+        return $reason === 'took'
+            ? 'settled the ' . $what . ', taking the phone version'
+            : 'settled the ' . $what . ', keeping what the room had';
+    }
     switch ($field) {
         case 'status':
             return 'moved the status to ' . board_state_label((string) $value);
