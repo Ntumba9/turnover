@@ -40,7 +40,7 @@ if ($day === null && isset($_GET['to']) && $_GET['to'] !== '') {
 $from = $day !== null ? new DateTimeImmutable($day . ' 00:00:00', $zone) : $to->sub(new DateInterval('PT' . $hours . 'H'));
 $query = '?from=' . rawurlencode($from->format(DATE_ATOM)) . '&to=' . rawurlencode($to->format(DATE_ATOM));
 if ($only === 'decisions') {
-    $query .= '&fields=status,record';
+    $query .= '&only=decisions';
 }
 
 $error = null;

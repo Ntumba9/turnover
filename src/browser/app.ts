@@ -769,7 +769,7 @@ class App {
         try {
             const page = await this.api.history(itemId, {
                 before,
-                fields: this.historyOnly === 'decisions' ? 'status,record' : undefined,
+                only: this.historyOnly === 'decisions' ? 'decisions' : undefined,
             });
             const earlier = before === undefined ? [] : this.histories.get(itemId) ?? [];
             this.histories.set(itemId, [...earlier, ...page.history]);

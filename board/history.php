@@ -22,7 +22,7 @@ if ($before) {
     $query['before'] = (string) $before;
 }
 if ($only === 'decisions') {
-    $query['fields'] = 'status,record';
+    $query['only'] = 'decisions';
 }
 $suffix = $query === [] ? '' : '?' . http_build_query($query);
 

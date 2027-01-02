@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startServer } from '../src/server.js';
 import { applyBatch } from '../src/sync/apply.js';
-import { freshDb } from './helpers.js';
+import { resolveConflict } from '../src/sync/read.js';
+import { createItem, freshDb } from './helpers.js';
 
 test('a room keeps the record of who changed what, newest first', async (t) => {
     const db = await freshDb();
@@ -307,4 +308,59 @@ test('an empty shift says when the property last changed', async (t) => {
     const quiet = await fetch(`${emptyServer.url}/shift`);
     const quietBody = (await quiet.json()) as { lastChangeAt: string | null };
     assert.equal(quietBody.lastChangeAt, null);
+});
+
+test('the decisions filter shows decisions, not status moves', async (t) => {
+    const db = await freshDb();
+    const server = await startServer(db, 0);
+    t.after(async () => {
+        await server.close();
+        await db.close();
+    });
+
+    const itemId = crypto.randomUUID();
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Front desk',
+        ops: [createItem(itemId, { status: 'dirty', note: 'Two guests.' })],
+    });
+    // An ordinary note edit, which the filter is meant to hide.
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'note', value: 'Carpet again', baseRev: 1 }],
+    });
+    // A status move, which is not a decision either.
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'status', value: 'cleaning', baseRev: 1 }],
+    });
+    // A decision the desk settled, which is.
+    const clash = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Thabo',
+        ops: [{ type: 'set', opId: crypto.randomUUID(), itemId, field: 'note', value: 'Guest left a bag.', baseRev: 9 }],
+    });
+    const conflict = clash.results[0];
+    if (conflict?.status !== 'conflict') throw new Error('expected a conflict');
+    await resolveConflict(db, {
+        conflictId: conflict.conflictId,
+        resolution: 'mine',
+        actor: 'Front desk',
+        deviceId: 'board',
+        session: 'shared',
+    });
+
+    const filtered = await fetch(`${server.url}/items/${itemId}/history?only=decisions`);
+    const body = (await filtered.json()) as { history: { field: string; reason: string }[] };
+    assert.deepEqual(
+        body.history.map((entry) => [entry.field, entry.reason]),
+        [['note', 'took']],
+        'only the decision, with why it happened',
+    );
+
+    const everything = await fetch(`${server.url}/items/${itemId}/history`);
+    const all = (await everything.json()) as { history: unknown[] };
+    assert.ok(all.history.length > body.history.length, 'the unfiltered record still has it all');
 });

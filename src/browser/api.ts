@@ -146,11 +146,12 @@ export class Api {
 
     async history(
         itemId: string,
-        options: { before?: number; fields?: string } = {},
+        options: { before?: number; fields?: string; only?: 'decisions' } = {},
     ): Promise<{ history: HistoryEntry[]; hasMore: boolean }> {
         const query = new URLSearchParams();
         if (options.before !== undefined) query.set('before', String(options.before));
         if (options.fields !== undefined) query.set('fields', options.fields);
+        if (options.only !== undefined) query.set('only', options.only);
         const suffix = query.toString() === '' ? '' : `?${query.toString()}`;
         return this.call<{ history: HistoryEntry[]; hasMore: boolean }>(`/items/${itemId}/history${suffix}`);
     }

@@ -147,6 +147,7 @@ export async function handleRequest(
         }
         const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
         const fields = parseFields(query.get('fields'));
+        const decisions = query.get('only') === 'decisions';
         const rows = await db.query<{
             seq: string;
             field: string;
@@ -166,6 +167,7 @@ export async function handleRequest(
              WHERE (c.item_id = $1 OR (i.room = $5 AND i.kind = $6 AND i.service_date = $7))
                AND ($2::bigint IS NULL OR c.seq < $2)
                AND ($4::text[] IS NULL OR c.field = ANY($4::text[]))
+               AND (NOT $8::boolean OR c.field = 'record' OR c.reason <> 'edit')
              ORDER BY c.seq DESC LIMIT $3`,
             [
                 history[1],
@@ -177,6 +179,7 @@ export async function handleRequest(
                 anchor.service_date instanceof Date
                     ? anchor.service_date.toISOString().slice(0, 10)
                     : String(anchor.service_date).slice(0, 10),
+                decisions,
             ],
         );
         const hasMore = rows.rows.length > limit;
@@ -392,6 +395,10 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
     const from = parseInstant(query.get('from'), new Date(to.getTime() - 12 * 60 * 60 * 1000));
     if (from.getTime() >= to.getTime()) throw new HttpError(400, 'from must be before to');
     const fields = parseFields(query.get('fields'));
+    // "Decisions and removals" is a real filter now that a change says why it
+    // happened: a settled decision is a change somebody at the desk made, and a
+    // removal is a removal. A status move is neither.
+    const decisions = query.get('only') === 'decisions';
 
     const rows = await db.query<{
         seq: string;
@@ -408,8 +415,9 @@ async function shiftHistory(db: Db, query: URLSearchParams): Promise<{
          FROM change c JOIN work_item i ON i.id = c.item_id
          WHERE c.at >= $1 AND c.at < $2
            AND ($3::text[] IS NULL OR c.field = ANY($3::text[]))
+           AND (NOT $4::boolean OR c.field = 'record' OR c.reason <> 'edit')
          ORDER BY c.seq DESC LIMIT 500`,
-        [from.toISOString(), to.toISOString(), fields],
+        [from.toISOString(), to.toISOString(), fields, decisions],
     );
 
     const counts: Record<string, number> = {};
