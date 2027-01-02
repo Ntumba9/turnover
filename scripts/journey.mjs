@@ -15,7 +15,10 @@
  * be run by hand before showing the thing to anybody.
  *
  * PHOTO is optional: without it the picture steps are skipped and said to be
- * skipped. BASE and BOARD point at something other than the default ports.
+ * skipped. BOARD is optional too, and pointing it at the public demo will not work:
+ * that deployment gives each visitor their own rooms, so the board, which reads the
+ * shared set, cannot see the room this script adds. BASE points at another port or
+ * at the deployed app.
  * Needs a Chrome to drive: CHROME=/path/to/chrome if it is not the usual one.
  */
 let puppeteer;
@@ -27,7 +30,7 @@ try {
 }
 
 const BASE = process.env.BASE ?? 'http://localhost:4000';
-const BOARD = process.env.BOARD ?? 'http://127.0.0.1:8080';
+const BOARD = process.env.BOARD ?? '';
 const PHOTO = process.env.PHOTO ?? '';
 const CHROME = process.env.CHROME ?? '/usr/bin/google-chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,7 +106,9 @@ try {
         await waitFor(page, () => [...document.querySelectorAll('article.room:not(.gone-room) h3')].some((h) => h.textContent === 'Room 9'), undefined, 20000);
     })) failures.push('remove/restore');
 
-    if (!await step('the board shows it', async () => {
+    if (BOARD === '') {
+        console.log('skip  the board shows it - set BOARD to a running board to include it');
+    } else if (!await step('the board shows it', async () => {
         const answer = await (await fetch(`${BOARD}/index.php?day=` + new Date(Date.now() + 86400000).toISOString().slice(0, 10))).text();
         if (!answer.includes('Room 9')) throw new Error('Room 9 is not on the board for tomorrow');
         return 'Room 9 on tomorrow\'s board';
