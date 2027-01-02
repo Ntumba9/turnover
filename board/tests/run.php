@@ -419,6 +419,26 @@ check('and the value that says the form came from this board', contains($withBut
 $noToken = board_page($withDecision, $config, $zone, null, null, '2026-12-24');
 check('a board that cannot write a token offers no button that would fail', !contains($noToken, 'name="resolution"'));
 
+// A decision raised about another day's room. The board is the screen that is
+// always on, so it says so rather than waiting for somebody to open that day.
+$elsewhere = [
+    'id' => '9a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d',
+    'itemId' => 'not-on-this-page',
+    'room' => 'Room 9',
+    'serviceDate' => '2026-12-30',
+    'field' => 'note',
+    'mine' => 'Cot needed.',
+    'theirs' => 'No cot.',
+    'actor' => 'Lerato',
+    'createdAt' => '2026-12-24T07:20:00.000Z',
+];
+$otherDay = board_page(['fetched_at' => '2026-12-24T09:42:00+02:00', 'items' => [room('b', 'Room 4', 'dirty', 'Thabo', '')], 'conflicts' => [$elsewhere]], $config, $zone, null, null, '2026-12-24', null, 'a1b2c3');
+check('a decision about another day is still on the board', contains($otherDay, 'Room 9'));
+check('and says which day that room is from', contains($otherDay, 'Room 9 (30 December)'));
+check('and can be settled from here too', contains($otherDay, 'name="conflict" value="9a7b6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d"'));
+$unknownRoom = board_conflict_line(['id' => 'x', 'itemId' => 'gone', 'field' => 'note', 'mine' => 'a', 'theirs' => 'b', 'actor' => 'Nomsa', 'createdAt' => '2026-12-24T07:20:00.000Z'], [], $zone, new DateTimeImmutable('2026-12-24T12:00:00+02:00'));
+check('a decision with no room name says a room rather than nothing', contains($unknownRoom, 'A room, note:'));
+
 $removalButtons = board_choices($removal);
 check('a removal offers letting the room go or keeping it', $removalButtons === ['mine' => 'Let the room go', 'theirs' => 'Keep the room']);
 

@@ -138,6 +138,9 @@ export async function getItem(db: Db, id: string, session = 'shared'): Promise<I
 export interface ConflictView {
     id: string;
     itemId: string;
+    /** The room the decision is about, and its day. A decision outlives its day. */
+    room: string;
+    serviceDate: string;
     /** A field, or 'record' when a delete is held against a change made after it. */
     field: FieldKey | 'record';
     mine: unknown;
@@ -154,6 +157,8 @@ export interface ConflictView {
 interface ConflictRow {
     id: string;
     item_id: string;
+    room?: string;
+    service_date?: string;
     field: FieldKey | 'record';
     mine: unknown;
     theirs: unknown;
@@ -170,6 +175,8 @@ function toConflict(row: ConflictRow): ConflictView {
     return {
         id: row.id,
         itemId: row.item_id,
+        room: row.room ?? '',
+        serviceDate: row.service_date ?? '',
         field: row.field,
         mine: row.mine,
         theirs: row.theirs,
@@ -184,9 +191,15 @@ function toConflict(row: ConflictRow): ConflictView {
 }
 
 export async function listConflicts(db: Db, openOnly = true, session = 'shared'): Promise<ConflictView[]> {
+    // The room and its day come with the decision, because a decision is not the
+    // board's to hide: one raised on Friday about Friday's rooms is still waiting on
+    // Monday, and a screen that only shows today's would never say so.
     const rows = await db.query<ConflictRow>(
-        `SELECT id, item_id, field, mine, theirs, base_rev, current_rev, actor, device_id, created_at, resolved_at, resolution
-         FROM conflict WHERE session_id = $1 ${openOnly ? 'AND resolved_at IS NULL' : ''} ORDER BY created_at`,
+        `SELECT c.id, c.item_id, c.field, c.mine, c.theirs, c.base_rev, c.current_rev, c.actor, c.device_id,
+                c.created_at, c.resolved_at, c.resolution,
+                coalesce(i.room, '') AS room, coalesce(i.service_date::text, '') AS service_date
+         FROM conflict c LEFT JOIN work_item i ON i.id = c.item_id
+         WHERE c.session_id = $1 ${openOnly ? 'AND c.resolved_at IS NULL' : ''} ORDER BY c.created_at`,
         [session],
     );
     return rows.rows.map(toConflict);

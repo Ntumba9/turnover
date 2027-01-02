@@ -203,10 +203,19 @@ function board_value(mixed $value): string
  * conflict names the field and both values; a removal names what moved after the
  * phone last looked, because there is no field value to compare.
  */
-function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone, DateTimeImmutable $now): string
+function board_conflict_line(array $conflict, array $rooms, DateTimeZone $zone, DateTimeImmutable $now, ?string $day = null): string
 {
     $room = $rooms[$conflict['itemId'] ?? ''] ?? null;
-    $name = is_array($room) ? (string) ($room['room'] ?? 'A room') : 'A room';
+    $name = is_array($room) ? (string) ($room['room'] ?? 'A room') : trim((string) ($conflict['room'] ?? ''));
+    if ($name === '') {
+        $name = 'A room';
+    }
+    // A decision on a room of another day says which day, because a room number
+    // alone would read as one of today's.
+    $theirDay = is_array($room) ? (string) ($room['serviceDate'] ?? '') : (string) ($conflict['serviceDate'] ?? '');
+    if ($day !== null && $theirDay !== '' && $theirDay !== $day) {
+        $name .= ' (' . board_day_label($theirDay) . ')';
+    }
     $actor = (string) ($conflict['actor'] ?? 'somebody');
     $at = (string) ($conflict['createdAt'] ?? '');
     $since = board_clock($at, $zone);
@@ -407,8 +416,11 @@ function board_page(
             }
             $rooms[(string) $item['id']] = $item;
         }
+        // Every open decision, not only the ones about rooms on this day: one raised
+        // about Friday's rooms is still waiting on Monday, and the board is the screen
+        // that is always on.
         foreach (is_array($state['conflicts'] ?? null) ? $state['conflicts'] : [] as $conflict) {
-            if (is_array($conflict) && isset($rooms[(string) ($conflict['itemId'] ?? '')])) {
+            if (is_array($conflict) && isset($conflict['id'])) {
                 $conflicts[] = $conflict;
             }
         }
@@ -527,7 +539,7 @@ function board_page(
                 continue;
             }
             $html[] = '<li>';
-            $html[] = '<p class="what">' . e(board_conflict_line($conflict, $rooms, $zone, $now)) . '</p>';
+            $html[] = '<p class="what">' . e(board_conflict_line($conflict, $rooms, $zone, $now, $day)) . '</p>';
             // The two ways out, on the wall screen, because the person holding the
             // phone may have gone home and the room still needs settling.
             $id = (string) ($conflict['id'] ?? '');

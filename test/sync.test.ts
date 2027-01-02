@@ -217,3 +217,34 @@ test('a resolution is refused if the field moved again after the conflict', asyn
 
     await db.close();
 });
+
+test('a decision carries the room it is about and the day that room belongs to', async () => {
+    const db = await freshDb();
+    const itemId = crypto.randomUUID();
+
+    await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Front desk',
+        ops: [createItem(itemId, { status: 'dirty' })],
+    });
+    await applyBatch(db, {
+        deviceId: 'phone-housekeeping',
+        actor: 'Nomsa',
+        ops: [setField(itemId, 'status', 'cleaning', 1)],
+    });
+    const conflicted = await applyBatch(db, {
+        deviceId: 'phone-front-desk',
+        actor: 'Front desk',
+        ops: [setField(itemId, 'status', 'ready', 1)],
+    });
+    assert.equal(conflicted.results[0]?.status, 'conflict');
+
+    // The board asks for three days of rooms and shows every open decision. Without
+    // these two, a decision about a room outside that window would arrive with no
+    // name on it and could not be shown at all.
+    const [open] = await listConflicts(db);
+    assert.equal(open?.room, 'Room 4');
+    assert.equal(open?.serviceDate, '2026-12-21');
+
+    await db.close();
+});
