@@ -209,6 +209,8 @@ class App {
     private lastSync: string | null = null;
     private syncError: string | null = null;
     private notice: string | null = null;
+    /** The queued write a notice is about, so it can go once that write lands. */
+    private noticeOp: string | null = null;
     private running = false;
     private timer: number | null = null;
     private retryIn = 0;
@@ -550,6 +552,10 @@ class App {
         for (const op of sent) {
             const result = results.get(op.opId);
             if (!result) continue;
+            if (this.noticeOp === op.opId) {
+                this.notice = null;
+                this.noticeOp = null;
+            }
             const room = op.type === 'create' ? op.room : names.get(op.itemId) ?? 'Room';
             const field = op.type === 'create' ? 'new item' : op.type === 'set' ? op.field : 'record';
             const value =
@@ -898,7 +904,10 @@ class App {
                 opId,
                 detail: 'removal written on this phone, waiting for a connection',
             });
-            this.notice = 'Removal queued. The room goes when this phone is back online.';
+            this.notice = this.syncOn
+                ? 'Removal sent. The room goes from both phones once the server has it.'
+                : 'Removal queued. The room goes when sync is back on.';
+            this.noticeOp = opId;
         } else {
             this.selected = null;
             this.notice = 'That room never left this phone, so it is gone.';
@@ -934,7 +943,10 @@ class App {
         this.notice =
             opId === null
                 ? `${room} is kept. The removal is out of the queue.`
-                : `${room} goes back with the next sync.`;
+                : this.syncOn
+                  ? `${room} is going back. It returns on both phones once the server has it.`
+                  : `${room} goes back when sync is back on.`;
+        this.noticeOp = opId;
         if (cancelled) this.confirmRemove = null;
         await this.refresh();
         this.render();
@@ -1457,7 +1469,11 @@ class App {
             const said =
                 this.mineOnly && forDay.length > 0
                     ? 'None of this day\'s rooms are assigned to you.'
-                    : this.days().length === 0
+                    : this.removed.size > 0 && forDay.length === 0
+                      ? // The last room of a day is the one most likely to be removed by
+                        // mistake, and it used to take the way back off the screen with it.
+                        `Nothing is left on the list for ${readDate(day)}. What was removed is below.`
+                      : this.days().length === 0
                     ? // A phone that has synced and found nothing is not waiting for
                       // its first sync; saying so on a screen that says "Synced at
                       // 03:42" reads as a bug in the app.
@@ -1468,30 +1484,37 @@ class App {
                           : 'No rooms on this phone yet. Turn sync on to pull them.'
                     : `No rooms on the list for ${readDate(day)} yet.`;
             section.append(el('p', { class: 'empty' }, said));
-            section.append(this.addRoomRow());
-            return section;
         }
         for (const item of items) section.append(this.roomCard(item));
-        if (this.removed.size > 0) {
-            const gone = el(
-                'section',
-                { class: 'gone' },
-                el('h2', { class: 'section-title' }, 'Removed', el('span', { class: 'count' }, String(this.removed.size))),
-            );
-            for (const [itemId, entry] of this.removed) {
-                gone.append(
-                    el(
-                        'article',
-                        { class: 'room gone-room', onclick: () => this.openRemoved(itemId) },
-                        el('div', { class: 'room-head' }, el('h3', {}, entry.room), el('span', { class: 'pill' }, 'Removed')),
-                        el('p', { class: 'meta' }, `${entry.actor} removed it at ${clock(entry.at)}`),
-                    ),
-                );
-            }
-            section.append(gone);
-        }
+        const gone = this.removedSection();
+        if (gone !== null) section.append(gone);
         section.append(this.addRoomRow());
         return section;
+    }
+
+    /**
+     * Rooms somebody removed, kept on the phone so a mistake has a way back. It
+     * stays on the screen when the day's list is empty: removing the last room of
+     * a day must not take the way back to it off the screen as well.
+     */
+    private removedSection(): HTMLElement | null {
+        if (this.removed.size === 0) return null;
+        const gone = el(
+            'section',
+            { class: 'gone' },
+            el('h2', { class: 'section-title' }, 'Removed', el('span', { class: 'count' }, String(this.removed.size))),
+        );
+        for (const [itemId, entry] of this.removed) {
+            gone.append(
+                el(
+                    'article',
+                    { class: 'room gone-room', onclick: () => this.openRemoved(itemId) },
+                    el('div', { class: 'room-head' }, el('h3', {}, entry.room), el('span', { class: 'pill' }, 'Removed')),
+                    el('p', { class: 'meta' }, `${entry.actor} removed it at ${clock(entry.at)}`),
+                ),
+            );
+        }
+        return gone;
     }
 
     /** Adding a room is rare, so it stays a quiet line until it is needed. */
