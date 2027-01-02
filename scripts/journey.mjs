@@ -64,6 +64,18 @@ try {
         await waitFor(page, () => [...document.querySelectorAll('article.room h3')].some((h) => h.textContent === 'Room 9'));
     })) failures.push('add room');
 
+    if (!await step('the states filter the list', async () => {
+        const chips = await page.$$eval('.chips.states .chip', (nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
+        if (chips.length === 0) throw new Error('no state chips');
+        const wanted = chips[0].replace(/ \d+$/, '');
+        await clickText(page, chips[0]);
+        const pills = await page.$$eval('article.room:not(.gone-room) .pill', (nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
+        if (pills.length === 0) throw new Error('nothing left after the filter');
+        if (!pills.every((pill) => pill === wanted)) throw new Error(`a room that is not ${wanted} is still on the list`);
+        await clickText(page, chips[0]);
+        return wanted;
+    })) failures.push('state filter');
+
     if (!await step('assign it to somebody', async () => {
         await openRoom(page, 'Room 9');
         await page.evaluate(() => { const s = [...document.querySelectorAll('select')].find((n) => /assignee/.test(n.getAttribute('data-focus') ?? '')); s.value = 'Lerato'; s.dispatchEvent(new Event('change', { bubbles: true })); });

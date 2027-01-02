@@ -181,12 +181,6 @@ body {
     color: var(--ink);
 }
 
-.counts {
-    margin: -2px 22px 10px;
-    font-size: 14px;
-    color: var(--second);
-}
-
 .section-title .count {
     font-size: 15px;
     font-weight: 400;
@@ -477,6 +471,12 @@ body {
 
 .chips.mine {
     margin: 0 22px 10px;
+}
+
+/* Five states can be wider than the phone. They wrap rather than run off the side. */
+.chips.states {
+    flex-wrap: wrap;
+    margin: 0 22px 12px;
 }
 
 .chip.on {

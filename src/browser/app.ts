@@ -183,6 +183,7 @@ class App {
     private readonly history = new Map<string, { rev: number; actor: string; at: string }>();
     /** Whether this phone is showing only its owner's rooms. Off until somebody asks. */
     private mineOnly = false;
+    private stateOnly: string | null = null;
     /** The date this screen was last drawn for, so a phone open past midnight notices. */
     private seenDay = todayIso();
     private selected: string | null = null;
@@ -354,6 +355,7 @@ class App {
         const now = todayIso();
         if (!shouldFollowToday(this.day, this.seenDay, now)) return;
         this.seenDay = now;
+        this.stateOnly = null;
         this.render();
     }
 
@@ -442,6 +444,7 @@ class App {
             historyOnly: this.historyOnly,
             day: this.currentDay(),
             mineOnly: this.mineOnly,
+            stateOnly: this.stateOnly,
             holder: this.holder,
             addOpen: this.addOpen,
             newRoom: this.newRoom,
@@ -1362,11 +1365,19 @@ class App {
 
     private setMine(only: boolean): void {
         this.mineOnly = only;
+        this.stateOnly = null;
+        this.render();
+    }
+
+    /** One state at a time, or none. Tapping the state that is on takes it off. */
+    private setState(state: string | null): void {
+        this.stateOnly = state;
         this.render();
     }
 
     private pickDay(day: string): void {
         this.day = day;
+        this.stateOnly = null;
         this.addOpen = false;
         this.newRoom = '';
         this.render();
@@ -1428,7 +1439,14 @@ class App {
         // for: Lerato after lunch should see her rooms, not Nomsa's.
         const owner = this.device.owner === undefined ? undefined : this.holder;
         const mine = owner === undefined ? [] : onlyMine(forDay, owner);
-        const items = (this.mineOnly ? mine : forDay).sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
+        const shown = this.mineOnly ? mine : forDay;
+        // Somebody about to walk the property wants the dirty rooms, not all twenty.
+        // The counts are the buttons, so the number and the filter are one thing.
+        const counts = statusCounts(shown);
+        const items = (this.stateOnly === null
+            ? shown
+            : shown.filter((item) => String(item.fields.status?.value ?? '') === this.stateOnly)
+        ).sort((left, right) => roomOrder(left).localeCompare(roomOrder(right)));
         const heading = day === todayIso() ? 'Rooms today' : `Rooms for ${readDate(day)}`;
         const section = el(
             'section',
@@ -1464,18 +1482,33 @@ class App {
                 ),
             );
         }
-        if (items.length > 0) {
+        if (counts.length > 0) {
             // Twenty rooms sorted by number say nothing at a glance about how much
-            // work is left. The counts say it in one line, worst state first.
-            const counts = statusCounts(items)
-                .map((entry) => `${entry.count} ${(STATUS_LABEL[entry.state] ?? entry.state).toLowerCase()}`)
-                .join(', ');
-            if (counts !== '') section.append(el('p', { class: 'counts' }, counts));
+            // work is left. The counts say it, worst state first, and each one is the
+            // filter for that state, so the number is also the way to the rooms.
+            const states = el('div', { class: 'chips states' });
+            for (const entry of counts) {
+                const on = this.stateOnly === entry.state;
+                states.append(
+                    el(
+                        'button',
+                        {
+                            class: `chip ${on ? 'on' : ''}`,
+                            'data-focus': `state-${entry.state}`,
+                            onclick: () => this.setState(on ? null : entry.state),
+                        },
+                        `${STATUS_LABEL[entry.state] ?? entry.state} ${entry.count}`,
+                    ),
+                );
+            }
+            section.append(states);
         }
         const gone = this.removedSection(day);
         if (items.length === 0) {
             const said =
-                this.mineOnly && forDay.length > 0
+                this.stateOnly !== null
+                    ? `No room on this list is ${(STATUS_LABEL[this.stateOnly] ?? this.stateOnly).toLowerCase()} any more.`
+                    : this.mineOnly && forDay.length > 0
                     ? 'None of this day\'s rooms are assigned to you.'
                     : gone !== null && forDay.length === 0
                       ? // The last room of a day is the one most likely to be removed by
