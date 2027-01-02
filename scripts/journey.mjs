@@ -35,9 +35,16 @@ const PHOTO = process.env.PHOTO ?? '';
 const CHROME = process.env.CHROME ?? '/usr/bin/google-chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(page, fn, arg, timeout = 25000) { const d = Date.now() + timeout; while (Date.now() < d) { if (await page.evaluate(fn, arg)) return; await sleep(200); } throw new Error('timeout: ' + fn.toString().slice(0, 70)); }
-const clickText = async (page, text) => {
-    const ok = await page.evaluate((t) => { const n = [...document.querySelectorAll('button, a')].find((c) => (c.textContent ?? '').trim() === t); if (!n) return false; n.click(); return true; }, text);
-    if (!ok) throw new Error(`no button "${text}"`);
+// A button that appears after a render is waited for, not slept at: over a mobile
+// connection the confirm under a removal takes longer to draw than a fixed pause.
+const clickText = async (page, text, timeout = 15000) => {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+        const ok = await page.evaluate((t) => { const n = [...document.querySelectorAll('button, a')].find((c) => (c.textContent ?? '').trim() === t); if (!n) return false; n.click(); return true; }, text);
+        if (ok) break;
+        if (Date.now() > deadline) throw new Error(`no button "${text}"`);
+        await sleep(200);
+    }
     await sleep(300);
 };
 const openRoom = async (page, room) => {
